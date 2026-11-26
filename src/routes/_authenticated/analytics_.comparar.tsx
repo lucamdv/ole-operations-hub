@@ -336,6 +336,9 @@ function ComparisonPage() {
                       onRecurrenceMonthChange={setRecurrenceMonth}
                       bounds={bounds}
                       loadingRecurrence={operationQuery.isFetching}
+                      contractStates={chart.contractStates}
+                      onContractStatesChange={(contractStates) => updateChart(index, { contractStates })}
+                      persistComparisonDraft={!search.view && !savedViewId}
                     />
                   </div>
                 </div>

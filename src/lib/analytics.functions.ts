@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { contractStateOf, type PortfolioState } from "@/lib/analytics/contract-scope";
 import {
   buildRepasseSeries,
   type MonthlyRepasse,
@@ -17,7 +18,6 @@ import {
   type FinancialHealth,
   type PolicyAgePoint,
   type PortfolioPolicyInput,
-  type PortfolioState,
   type PortfolioStatusSummary,
 } from "@/lib/analytics/dashboard-core";
 import { dedupeBillingRecords, type BillingRecord } from "@/lib/billing/status";
@@ -44,6 +44,7 @@ export interface AnalyticsAggregates {
   portfolioStatus: PortfolioStatusSummary;
   policyAges: PolicyAgePoint[];
   coveragePremiums: CoveragePremiumPoint[];
+  coveragePremiumsByState: Record<PortfolioState, CoveragePremiumPoint[]>;
 }
 
 interface PolicyRow {
@@ -132,12 +133,6 @@ function normalizedText(value: unknown) {
     .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toUpperCase();
-}
-
-function portfolioState(status: ReturnType<typeof derivePolicyStatus>["status"]): PortfolioState {
-  if (status === "CANCELADA") return "CANCELADA";
-  if (status === "SUSPENSA") return "SUSPENSA";
-  return "ATIVA";
 }
 
 export const getAnalyticsAggregates = createServerFn({ method: "GET" })
@@ -333,18 +328,20 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
 
       return {
         numeroApolice: policy.numero_apolice,
-        state: portfolioState(status.status),
+        state: contractStateOf(status.status),
         birthDate: insured?.dataNascimentoFundacao ?? null,
         issuanceMonth,
         coverages: translated.itens.flatMap((item) =>
           item.coberturas.map((coverage) => ({
             code: coverage.codigo,
             name: coverage.nome,
-            components: coverage.composicaoPremio.map((line) => ({
-              nature: line.natureza,
-              type: line.tipo,
-              valueUsd: line.valor,
-            })),
+            components: coverage.composicaoPremio
+              .filter((line) => normalizedText(line.moeda) === "USD")
+              .map((line) => ({
+                nature: line.natureza,
+                type: line.tipo,
+                valueUsd: line.valor,
+              })),
           })),
         ),
       };
@@ -380,6 +377,7 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
       portfolioStatus: portfolio.status,
       policyAges: portfolio.policyAges,
       coveragePremiums: portfolio.coveragePremiums,
+      coveragePremiumsByState: portfolio.coveragePremiumsByState,
     };
   });
 

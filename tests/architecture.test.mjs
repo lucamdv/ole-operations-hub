@@ -285,8 +285,8 @@ test("analytics exibe somente os painéis operacionais e financeiros definidos",
   assert.match(charts, /endossoAFatura/);
   assert.match(charts, /endossoACorrecao/);
   assert.doesNotMatch(charts, /endossoB|endossoD/);
-  assert.match(charts, /includeCancelled/);
-  assert.match(charts, /includeSuspended/);
+  assert.match(charts, /useContractScope\("ageDistribution", selection\)/);
+  assert.match(charts, /scopePortfolioStatus\(/);
   assert.match(charts, /buildDynamicAgeHistogram/);
   assert.match(charts, /Excelsior/);
   assert.match(charts, /Corretagem para repasse/);

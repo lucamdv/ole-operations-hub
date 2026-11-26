@@ -1,10 +1,12 @@
 import type { AnalyticsChartId } from "@/components/analytics/dashboard-charts";
+import type { PortfolioState } from "@/lib/analytics/contract-scope";
 import { DEFAULT_RANGE, type DateRangeState } from "@/lib/analytics/date-filter";
 
 export interface ComparisonChartState {
   id: AnalyticsChartId;
   range: DateRangeState;
   zoom: number;
+  contractStates?: PortfolioState[];
 }
 
 export interface SavedComparisonView {

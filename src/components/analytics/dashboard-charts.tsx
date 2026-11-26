@@ -15,8 +15,11 @@ import {
   YAxis,
 } from "recharts";
 import { ResponsiveContainer } from "@/components/charts/in-view-container";
+import { ContractScopeFilter } from "@/components/analytics/contract-scope-filter";
+import { useContractScope, type ContractScopeProps } from "@/hooks/use-contract-scope";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { REPASSE_RULES } from "@/lib/analytics/repasse-rules";
+import { scopePortfolioStatus } from "@/lib/analytics/contract-scope";
 import { buildDynamicAgeHistogram, buildDynamicHistogram } from "@/lib/analytics/dashboard-core";
 import type { AnalyticsAggregates } from "@/lib/analytics.functions";
 import { KNOWN_AUDIT_ERROR_TYPES } from "@/lib/audit/error-groups";
@@ -229,41 +232,58 @@ function RevenueSummary({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function PortfolioStatusPanel({ aggregates }: { aggregates: AnalyticsAggregates }) {
-  const status = aggregates.portfolioStatus;
+const noContractSelection = "Nenhuma situação selecionada.";
+
+export function PortfolioStatusPanel({
+  aggregates,
+  ...selection
+}: { aggregates: AnalyticsAggregates } & ContractScopeProps) {
+  const scope = useContractScope("portfolioStatus", selection);
+  const status = scopePortfolioStatus(aggregates.portfolioStatus, scope.states);
   return (
     <AnalyticsCard
       title="Situação das apólices"
-      subtitle="Visão contratual atual. Cancelamento exige endosso A por resilição; suspensão exige endosso C por inadimplência."
-      actions={
-        <span className="rounded-full border border-border bg-surface-2 px-2.5 py-1 font-mono text-[10px] text-muted-foreground">
-          {formatInt(status.totalPolicies)} apólices
-        </span>
-      }
+      subtitle="Posição contratual atual das apólices selecionadas."
+      actions={<ContractScopeFilter {...scope} />}
     >
-      <div className="grid gap-3 md:grid-cols-3">
-        <PortfolioStatusMetric
-          icon={<ShieldCheck className="h-4 w-4" />}
-          label="Apólices ativas"
-          value={status.activePolicies}
-          hint="inclui pagas, abertas, atrasadas e inadimplentes"
-          tone="active"
-        />
-        <PortfolioStatusMetric
-          icon={<PauseCircle className="h-4 w-4" />}
-          label="Apólices suspensas"
-          value={status.suspendedPolicies}
-          hint="endosso C por inadimplência"
-          tone="suspended"
-        />
-        <PortfolioStatusMetric
-          icon={<Ban className="h-4 w-4" />}
-          label="Apólices canceladas"
-          value={status.cancelledPolicies}
-          hint="endosso A por resilição"
-          tone="cancelled"
-        />
-      </div>
+      {scope.states.length === 0 ? (
+        <EmptyChart text={noContractSelection} />
+      ) : (
+        <>
+          <p className="mb-3 text-xs text-muted-foreground" aria-live="polite">
+            {formatInt(status.totalPolicies)} no escopo
+          </p>
+          <div className="grid gap-3 md:grid-cols-3">
+            {scope.states.includes("ATIVA") && (
+              <PortfolioStatusMetric
+                icon={<ShieldCheck className="h-4 w-4" />}
+                label="Apólices ativas"
+                value={status.activePolicies}
+                hint="inclui pagas, abertas, atrasadas e inadimplentes"
+                tone="active"
+              />
+            )}
+            {scope.states.includes("SUSPENSA") && (
+              <PortfolioStatusMetric
+                icon={<PauseCircle className="h-4 w-4" />}
+                label="Apólices suspensas"
+                value={status.suspendedPolicies}
+                hint="endosso C por inadimplência"
+                tone="suspended"
+              />
+            )}
+            {scope.states.includes("CANCELADA") && (
+              <PortfolioStatusMetric
+                icon={<Ban className="h-4 w-4" />}
+                label="Apólices canceladas"
+                value={status.cancelledPolicies}
+                hint="resilição ou encerramento documental confirmado"
+                tone="cancelled"
+              />
+            )}
+          </div>
+        </>
+      )}
     </AnalyticsCard>
   );
 }
@@ -300,121 +320,79 @@ function PortfolioStatusMetric({
   );
 }
 
-export function PolicyAgeHistogram({ aggregates }: { aggregates: AnalyticsAggregates }) {
-  const [includeCancelled, setIncludeCancelled] = useState(false);
-  const [includeSuspended, setIncludeSuspended] = useState(false);
-  const includedStates = useMemo(
-    () =>
-      new Set([
-        "ATIVA",
-        ...(includeCancelled ? (["CANCELADA"] as const) : []),
-        ...(includeSuspended ? (["SUSPENSA"] as const) : []),
-      ]),
-    [includeCancelled, includeSuspended],
-  );
-  const ages = useMemo(
-    () =>
-      aggregates.policyAges
-        .filter((policy) => includedStates.has(policy.state))
-        .map((policy) => policy.age),
-    [aggregates.policyAges, includedStates],
-  );
-  const data = useMemo(() => buildDynamicAgeHistogram(ages), [ages]);
-  const selectedPolicies =
-    aggregates.portfolioStatus.activePolicies +
-    (includeCancelled ? aggregates.portfolioStatus.cancelledPolicies : 0) +
-    (includeSuspended ? aggregates.portfolioStatus.suspendedPolicies : 0);
+export function PolicyAgeHistogram({
+  aggregates,
+  ...selection
+}: { aggregates: AnalyticsAggregates } & ContractScopeProps) {
+  const scope = useContractScope("ageDistribution", selection);
+  const ages = aggregates.policyAges
+    .filter((policy) => scope.states.includes(policy.state))
+    .map((policy) => policy.age);
+  const data = buildDynamicAgeHistogram(ages);
+  const selectedPolicies = scopePortfolioStatus(
+    aggregates.portfolioStatus,
+    scope.states,
+  ).totalPolicies;
   const missingAges = Math.max(0, selectedPolicies - ages.length);
 
   return (
     <AnalyticsCard
       title="Apólices por faixa etária"
-      subtitle="Segurados de apólices ativas por padrão. Os intervalos se adaptam à idade mínima, máxima e ao tamanho da carteira."
-      actions={
-        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-surface-2 p-1">
-          <span className="px-1.5 text-[9.5px] font-medium uppercase tracking-wider text-muted-foreground">
-            Incluir
-          </span>
-          <AgeStateToggle
-            label="Canceladas"
-            active={includeCancelled}
-            onClick={() => setIncludeCancelled((current) => !current)}
-          />
-          <AgeStateToggle
-            label="Suspensas"
-            active={includeSuspended}
-            onClick={() => setIncludeSuspended((current) => !current)}
-          />
-        </div>
-      }
+      subtitle="Cada apólice selecionada contribui com a idade do seu segurado. Os intervalos se adaptam às idades disponíveis."
+      actions={<ContractScopeFilter {...scope} />}
     >
-      {data.length === 0 ? (
-        <EmptyChart text="Não há datas de nascimento válidas nas apólices selecionadas." />
-      ) : (
-        <>
-          <div className="mb-3 flex flex-wrap gap-2 text-[10px] text-muted-foreground">
+      {scope.states.length > 0 && (
+        <div
+          className="mb-3 flex flex-wrap gap-2 text-[10px] text-muted-foreground"
+          aria-live="polite"
+        >
+          <span className="rounded-full bg-surface-2 px-2.5 py-1">
+            {formatInt(ages.length)} de {formatInt(selectedPolicies)} com idade identificada
+          </span>
+          {missingAges > 0 ? (
             <span className="rounded-full bg-surface-2 px-2.5 py-1">
-              {formatInt(ages.length)} com idade identificada
+              {formatInt(missingAges)} sem data válida
             </span>
-            {missingAges > 0 ? (
-              <span className="rounded-full bg-surface-2 px-2.5 py-1">
-                {formatInt(missingAges)} sem data válida
-              </span>
-            ) : null}
-          </div>
-          <div className="h-[300px] w-full min-w-0 sm:h-[340px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data} margin={{ top: 28, right: 16, left: 0, bottom: 8 }}>
-                <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-                <XAxis {...chartXAxisProps} dataKey="label" />
-                <YAxis {...chartYAxisProps} />
-                <Tooltip
-                  {...tooltipProps}
-                  formatter={(value) => [formatInt(Number(value)), "Apólices"]}
-                  labelFormatter={(label) => `${label} anos`}
+          ) : null}
+        </div>
+      )}
+      {data.length === 0 ? (
+        <EmptyChart
+          text={
+            scope.states.length === 0
+              ? noContractSelection
+              : selectedPolicies === 0
+                ? "Não há apólices nas situações selecionadas."
+                : "Não há datas de nascimento válidas nas apólices selecionadas."
+          }
+        />
+      ) : (
+        <div className="h-[300px] w-full min-w-0 sm:h-[340px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data} margin={{ top: 28, right: 16, left: 0, bottom: 8 }}>
+              <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
+              <XAxis {...chartXAxisProps} dataKey="label" />
+              <YAxis {...chartYAxisProps} />
+              <Tooltip
+                {...tooltipProps}
+                formatter={(value) => [formatInt(Number(value)), "Apólices"]}
+                labelFormatter={(label) => `${label} anos`}
+              />
+              <Bar dataKey="count" name="Apólices" fill="var(--info)" radius={[6, 6, 0, 0]}>
+                <LabelList
+                  dataKey="count"
+                  position="top"
+                  formatter={numberLabel}
+                  fill="var(--foreground)"
+                  fontSize={11}
+                  fontWeight={600}
                 />
-                <Bar dataKey="count" name="Apólices" fill="var(--info)" radius={[6, 6, 0, 0]}>
-                  <LabelList
-                    dataKey="count"
-                    position="top"
-                    formatter={numberLabel}
-                    fill="var(--foreground)"
-                    fontSize={11}
-                    fontWeight={600}
-                  />
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </>
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
       )}
     </AnalyticsCard>
-  );
-}
-
-function AgeStateToggle({
-  label,
-  active,
-  onClick,
-}: {
-  label: string;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cn(
-        "h-7 rounded-lg px-2.5 text-[10px] font-medium transition",
-        active
-          ? "bg-primary text-primary-foreground shadow-sm"
-          : "text-muted-foreground hover:text-foreground",
-      )}
-    >
-      {label}
-    </button>
   );
 }
 
@@ -466,16 +444,18 @@ const INITIAL_COVERAGE_VISIBILITY: CoverageRecipientVisibility = {
 export function CoveragePremiumChart({
   aggregates,
   bounds,
+  ...selection
 }: {
   aggregates: AnalyticsAggregates;
   bounds: AnalyticsRangeBounds;
-}) {
+} & ContractScopeProps) {
+  const scope = useContractScope("coveragePremium", selection);
   const [visibleRecipients, setVisibleRecipients] = useState<CoverageRecipientVisibility>(
     INITIAL_COVERAGE_VISIBILITY,
   );
   const coverageRows = useMemo(() => {
     const byCoverage = new Map<string, CoverageChartDatum>();
-    for (const row of aggregates.coveragePremiums) {
+    for (const row of scope.states.flatMap((state) => aggregates.coveragePremiumsByState[state])) {
       if (row.month && !monthInRange(row.month, bounds)) continue;
       if (!row.month && (bounds.from || bounds.to)) continue;
       const key = row.code?.trim() || normalizedError(row.coverage);
@@ -501,7 +481,7 @@ export function CoveragePremiumChart({
       ...row,
       displayName: row.coverage.length > 28 ? `${row.coverage.slice(0, 27)}…` : row.coverage,
     }));
-  }, [aggregates.coveragePremiums, bounds]);
+  }, [aggregates.coveragePremiumsByState, bounds, scope.states]);
   const data = useMemo(
     () =>
       coverageRows
@@ -554,120 +534,131 @@ export function CoveragePremiumChart({
   return (
     <AnalyticsCard
       title="Prêmio gerado por cobertura"
-      subtitle="Composição das coberturas ativas: prêmio direto para a Excelsior, demais componentes para a Olé e corretagem recebida para repasse."
-      actions={
-        <span className="rounded-full border border-border bg-surface-2 px-2.5 py-1 font-mono text-[10px] text-muted-foreground">
-          Total visível · {formatUSD(totals.visiblePremiumUsd, { maximumFractionDigits: 2 })}
-        </span>
-      }
+      subtitle="Prêmio contratado na carteira atual. O período limita o mês de emissão, e a situação é a da posição atual."
+      actions={<ContractScopeFilter {...scope} />}
     >
-      <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-border/70 bg-surface-2/35 p-3">
-        <div
-          role="group"
-          aria-label="Filtrar destinatários do prêmio"
-          className="flex flex-wrap items-center gap-2"
-        >
-          <span className="mr-1 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-            Mostrar
-          </span>
-          {COVERAGE_RECIPIENTS.map((recipient) => (
-            <button
-              key={recipient.id}
-              type="button"
-              aria-pressed={visibleRecipients[recipient.id]}
-              onClick={() => toggleRecipient(recipient.id)}
-              className={cn(
-                "inline-flex h-8 items-center gap-2 rounded-lg border px-2.5 text-[10.5px] font-medium transition",
-                visibleRecipients[recipient.id]
-                  ? "border-border bg-surface text-foreground shadow-sm"
-                  : "border-transparent bg-transparent text-muted-foreground opacity-55 hover:opacity-100",
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className="h-2.5 w-2.5 rounded-full"
-                style={{ backgroundColor: recipient.color }}
-              />
-              {recipient.label}
-            </button>
-          ))}
-        </div>
-        <div className="grid gap-2 sm:grid-cols-3">
-          {COVERAGE_RECIPIENTS.map((recipient) => (
-            <CoverageRecipientSummary
-              key={recipient.id}
-              label={recipient.label}
-              description={recipient.description}
-              color={recipient.color}
-              value={totals[recipient.dataKey]}
-              active={visibleRecipients[recipient.id]}
-            />
-          ))}
-        </div>
-      </div>
-      {data.length === 0 ? (
-        <EmptyChart text="Sem valores para os destinatários selecionados neste período." />
+      {scope.states.length === 0 ? (
+        <EmptyChart text={noContractSelection} />
+      ) : coverageRows.length === 0 ? (
+        <EmptyChart text="Sem prêmio contratado em USD no escopo selecionado." />
       ) : (
-        <div className="max-h-[620px] min-w-0 overflow-y-auto pr-1">
-          <div className="w-full min-w-0" style={{ height: chartHeight }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={data}
-                layout="vertical"
-                margin={{ top: 8, right: 24, left: 8, bottom: 8 }}
-              >
-                <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" horizontal={false} />
-                <XAxis
-                  {...chartXAxisProps}
-                  type="number"
-                  tickFormatter={(value) => `$${formatCompact(Number(value))}`}
-                />
-                <YAxis
-                  {...chartYAxisProps}
-                  type="category"
-                  dataKey="displayName"
-                  width={156}
-                  allowDecimals={undefined}
-                />
-                <Tooltip
-                  {...tooltipProps}
-                  cursor={{ fill: "var(--accent)", opacity: 0.35 }}
-                  content={<CoveragePremiumTooltip visibleRecipients={visibleRecipients} />}
-                />
-                {visibleRecipients.excelsior ? (
-                  <Bar
-                    dataKey="excelsiorUsd"
-                    name="Excelsior"
-                    stackId="coverage-premium"
-                    fill="var(--primary)"
-                    radius={barRadius("excelsior")}
-                    maxBarSize={26}
+        <>
+          <p aria-live="polite" className="mb-3 text-xs text-muted-foreground">
+            Total visível · {formatUSD(totals.visiblePremiumUsd, { maximumFractionDigits: 2 })}
+          </p>
+          <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-border/70 bg-surface-2/35 p-3">
+            <div
+              role="group"
+              aria-label="Filtrar destinatários do prêmio"
+              className="flex flex-wrap items-center gap-2"
+            >
+              <span className="mr-1 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                Mostrar
+              </span>
+              {COVERAGE_RECIPIENTS.map((recipient) => (
+                <button
+                  key={recipient.id}
+                  type="button"
+                  aria-pressed={visibleRecipients[recipient.id]}
+                  onClick={() => toggleRecipient(recipient.id)}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-2 rounded-lg border px-2.5 text-[10.5px] font-medium transition",
+                    visibleRecipients[recipient.id]
+                      ? "border-border bg-surface text-foreground shadow-sm"
+                      : "border-transparent bg-transparent text-muted-foreground opacity-55 hover:opacity-100",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: recipient.color }}
                   />
-                ) : null}
-                {visibleRecipients.ole ? (
-                  <Bar
-                    dataKey="oleUsd"
-                    name="Olé"
-                    stackId="coverage-premium"
-                    fill="var(--success)"
-                    radius={barRadius("ole")}
-                    maxBarSize={26}
-                  />
-                ) : null}
-                {visibleRecipients.brokerage ? (
-                  <Bar
-                    dataKey="brokerageUsd"
-                    name="Corretagem para repasse"
-                    stackId="coverage-premium"
-                    fill="var(--warning)"
-                    radius={barRadius("brokerage")}
-                    maxBarSize={26}
-                  />
-                ) : null}
-              </BarChart>
-            </ResponsiveContainer>
+                  {recipient.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {COVERAGE_RECIPIENTS.map((recipient) => (
+                <CoverageRecipientSummary
+                  key={recipient.id}
+                  label={recipient.label}
+                  description={recipient.description}
+                  color={recipient.color}
+                  value={totals[recipient.dataKey]}
+                  active={visibleRecipients[recipient.id]}
+                />
+              ))}
+            </div>
           </div>
-        </div>
+          {data.length === 0 ? (
+            <EmptyChart text="Sem valores para os destinatários selecionados neste período." />
+          ) : (
+            <div className="max-h-[620px] min-w-0 overflow-y-auto pr-1">
+              <div className="w-full min-w-0" style={{ height: chartHeight }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={data}
+                    layout="vertical"
+                    margin={{ top: 8, right: 24, left: 8, bottom: 8 }}
+                  >
+                    <CartesianGrid
+                      stroke="var(--border)"
+                      strokeDasharray="3 3"
+                      horizontal={false}
+                    />
+                    <XAxis
+                      {...chartXAxisProps}
+                      type="number"
+                      tickFormatter={(value) => `$${formatCompact(Number(value))}`}
+                    />
+                    <YAxis
+                      {...chartYAxisProps}
+                      type="category"
+                      dataKey="displayName"
+                      width={156}
+                      allowDecimals={undefined}
+                    />
+                    <Tooltip
+                      {...tooltipProps}
+                      cursor={{ fill: "var(--accent)", opacity: 0.35 }}
+                      content={<CoveragePremiumTooltip visibleRecipients={visibleRecipients} />}
+                    />
+                    {visibleRecipients.excelsior ? (
+                      <Bar
+                        dataKey="excelsiorUsd"
+                        name="Excelsior"
+                        stackId="coverage-premium"
+                        fill="var(--primary)"
+                        radius={barRadius("excelsior")}
+                        maxBarSize={26}
+                      />
+                    ) : null}
+                    {visibleRecipients.ole ? (
+                      <Bar
+                        dataKey="oleUsd"
+                        name="Olé"
+                        stackId="coverage-premium"
+                        fill="var(--success)"
+                        radius={barRadius("ole")}
+                        maxBarSize={26}
+                      />
+                    ) : null}
+                    {visibleRecipients.brokerage ? (
+                      <Bar
+                        dataKey="brokerageUsd"
+                        name="Corretagem para repasse"
+                        stackId="coverage-premium"
+                        fill="var(--warning)"
+                        radius={barRadius("brokerage")}
+                        maxBarSize={26}
+                      />
+                    ) : null}
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </AnalyticsCard>
   );
@@ -1395,6 +1386,7 @@ export function AnalyticsChartView({
   onRecurrenceMonthChange,
   bounds,
   loadingRecurrence,
+  ...contractScope
 }: {
   id: AnalyticsChartId;
   aggregates: AnalyticsAggregates;
@@ -1403,14 +1395,14 @@ export function AnalyticsChartView({
   onRecurrenceMonthChange?: (month: string) => void;
   bounds: AnalyticsRangeBounds;
   loadingRecurrence?: boolean;
-}) {
+} & ContractScopeProps) {
   switch (id) {
     case "portfolioStatus":
-      return <PortfolioStatusPanel aggregates={aggregates} />;
+      return <PortfolioStatusPanel aggregates={aggregates} {...contractScope} />;
     case "ageDistribution":
-      return <PolicyAgeHistogram aggregates={aggregates} />;
+      return <PolicyAgeHistogram aggregates={aggregates} {...contractScope} />;
     case "coveragePremium":
-      return <CoveragePremiumChart aggregates={aggregates} bounds={bounds} />;
+      return <CoveragePremiumChart aggregates={aggregates} bounds={bounds} {...contractScope} />;
     case "financialHealth":
       return <FinancialHealthPanel aggregates={aggregates} />;
     case "repasse":

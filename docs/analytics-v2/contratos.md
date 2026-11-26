@@ -1,0 +1,15 @@
+# Contratos de situação da carteira
+
+| Métrica | Universo, unidade e referência |
+| --- | --- |
+| Situação das apólices | Uma apólice por situação contratual efetiva na posição atual. Total é a soma das situações selecionadas. |
+| Distribuição etária inicial | Uma observação por apólice elegível com idade civil válida do segurado. Denominador de completude é o número de apólices elegíveis, inclusive sem idade válida. Uma visão futura por pessoas requer identidade estável e deduplica após o filtro. |
+| Prêmio contratado por cobertura | Apólices da posição atual, filtradas antes de combinar coberturas. O período existente limita o mês de emissão e não reconstrói posições passadas. Somente valores comprovadamente USD podem compor a nova análise. |
+| Profissões | Aplicar situação às apólices e depois deduplicar segurados com chave estável. Completude por apólice e distribuição por segurado são contratos distintos. |
+| Beneficiários | Aplicar situação antes da deduplicação. Contagem de beneficiários, apólices por parentesco e capital atribuído têm denominadores próprios. Capital exige limite USD e participação válida. |
+| Geografia, capital e exposição | Usar situação contratual na data de referência. Agregar apenas apólices elegíveis com território validado. Usar dados seguros no nível Cidade e aplicar supressão inclusive nas combinações de situação e nas exportações. |
+| Completude demográfica | Numerador por campo é a contagem de apólices elegíveis com preenchimento no caminho auditado. Denominador é a contagem total de apólices no escopo. Informar a regra de validade separadamente. Denominador zero resulta em ausência de base. |
+
+O filtro é independente por painel. As últimas seleções do dashboard e da comparação em elaboração ficam separadas por usuário. Comparações nomeadas preservam layout, período, zoom e situação por painel no salvamento existente. Comparações antigas sem uma seleção usam o padrão do painel. A API atual fornece as partições por situação para os painéis implementados. Selecionar combinações usa somente partições disjuntas da mesma posição. Repasses continua no pipeline original.
+
+Para história, usar eventos com data efetiva ou snapshots auditados. Aplicar o filtro de data a sinais de endosso e estado de cobrança antes da derivação. A função atual de classificação recebe sinais sem data e, sozinha, não é suficiente para reconstruir história. KPIs, insights, detalhamento, exportação e apresentação só podem consumir resultados que compartilhem o mesmo escopo, unidade e referência.
