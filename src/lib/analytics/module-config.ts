@@ -6,7 +6,7 @@ export const ANALYTICS_TABS = [
 ] as const;
 
 export type AnalyticsTab = (typeof ANALYTICS_TABS)[number]["id"];
-export type AnalyticsPeriod = "issuance" | "correction" | "settlement" | "auditMonth";
+export type AnalyticsPeriod = "issuance" | "correction" | "settlement" | "due" | "auditMonth";
 
 interface ModuleConfig {
   tab: Exclude<AnalyticsTab, "overview">;
@@ -19,6 +19,8 @@ export const ANALYTICS_MODULES = {
   coveragePremium: { tab: "financial", contract: "active", period: "issuance", width: "half" },
   financialHealth: { tab: "financial", contract: null, period: null, width: "half" },
   repasse: { tab: "financial", contract: null, period: "settlement", width: "full" },
+  collection: { tab: "financial", contract: null, period: "due", width: "half" },
+  collectionAging: { tab: "financial", contract: null, period: "due", width: "half" },
   portfolioStatus: { tab: "portfolio", contract: "all", period: null, width: "full" },
   ageDistribution: { tab: "portfolio", contract: "active", period: null, width: "full" },
   recurrence: { tab: "operational", contract: null, period: "auditMonth", width: "full" },
@@ -31,8 +33,10 @@ export type ContractScopedModule = {
   [Id in AnalyticsChartId]: (typeof ANALYTICS_MODULES)[Id]["contract"] extends null ? never : Id;
 }[AnalyticsChartId];
 export type RangeModule = {
-  [Id in AnalyticsChartId]: (typeof ANALYTICS_MODULES)[Id]["period"] extends
-    "issuance" | "correction" | "settlement"
+  [Id in AnalyticsChartId]: (typeof ANALYTICS_MODULES)[Id]["period"] extends Exclude<
+    AnalyticsPeriod,
+    "auditMonth"
+  >
     ? Id
     : never;
 }[AnalyticsChartId];

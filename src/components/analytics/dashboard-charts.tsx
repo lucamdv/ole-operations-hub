@@ -21,6 +21,11 @@ import { useContractScope, type ContractScopeProps } from "@/hooks/use-contract-
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { REPASSE_RULES } from "@/lib/analytics/repasse-rules";
 import { countChartLayout } from "@/lib/analytics/chart-presentation";
+import {
+  COLLECTION_AGE_RANGES,
+  COLLECTION_STAGES,
+  summarizeDocumentaryCollection,
+} from "@/lib/analytics/documentary-collection";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ANALYTICS_MODULES, ANALYTICS_TABS, type AnalyticsChartId, type AnalyticsTab } from "@/lib/analytics/module-config";
 import { scopePortfolioStatus } from "@/lib/analytics/contract-scope";
@@ -99,6 +104,20 @@ const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "category
     description: "Repasse líquido e sua composição mensal.",
     chartType: "Composto",
     thumbnail: [32, 51, 44, 71, 83],
+  },
+  {
+    id: "collection",
+    title: "Funil de cobrança",
+    description: "Parcelas por documento e situação de cobrança na posição atual.",
+    chartType: "Barras",
+    thumbnail: [28, 12, 21, 84],
+  },
+  {
+    id: "collectionAging",
+    title: "Inadimplência por faixa de atraso",
+    description: "Parcelas por documento em aberto, por dias após o vencimento.",
+    chartType: "Barras",
+    thumbnail: [84, 55, 38, 20],
   },
 ] as const;
 
@@ -201,6 +220,78 @@ function EmptyChart({ text }: { text: string }) {
     <div className="flex min-h-[240px] flex-1 items-center justify-center px-4 text-center text-[12px] text-muted-foreground">
       {text}
     </div>
+  );
+}
+
+function DocumentaryCollectionChart({
+  id,
+  aggregates,
+  bounds,
+}: {
+  id: "collection" | "collectionAging";
+  aggregates: AnalyticsAggregates;
+  bounds: AnalyticsRangeBounds;
+}) {
+  const position = aggregates.documentaryCollection;
+  const { referenceDate, thresholdDays } = aggregates.financialHealth;
+  const summary = summarizeDocumentaryCollection(position, bounds);
+  const aging = id === "collectionAging";
+  const meta = ANALYTICS_CATALOG.find((item) => item.id === id)!;
+  const rows = aging
+    ? COLLECTION_AGE_RANGES.map((label, index) => ({ label, count: summary.aging[index] ?? 0 }))
+    : Object.entries(summary.stages).map(([stage, count]) => ({
+        label: COLLECTION_STAGES[stage as keyof typeof COLLECTION_STAGES],
+        count,
+      }));
+  const max = Math.max(...rows.map(({ count }) => count));
+  const total = aging ? summary.stages.late + summary.stages.delinquent : summary.total;
+  const dateLabel = (day: string) => day.split("-").reverse().join("/");
+  const { from, to } = bounds;
+  let dueLabel = "Vencimento em todo o período";
+  if (from && to) {
+    dueLabel = from === to
+      ? `Vencimento em ${dateLabel(from)}`
+      : `Vencimento de ${dateLabel(from)} a ${dateLabel(to)}`;
+  } else if (from) {
+    dueLabel = `Vencimento a partir de ${dateLabel(from)}`;
+  } else if (to) {
+    dueLabel = `Vencimento até ${dateLabel(to)}`;
+  }
+
+  return (
+    <AnalyticsCard title={meta.title} subtitle={meta.description}>
+      <p className="mb-3 text-xs text-muted-foreground">
+        Posição em {dateLabel(referenceDate)}. Inadimplência a partir de{" "}
+        {thresholdDays} {thresholdDays === 1 ? "dia" : "dias"} de atraso.
+      </p>
+      {max > 0 ? (
+        <ul aria-label={aging ? "Parcelas por faixa" : "Parcelas por situação"} className="space-y-3">
+          {rows.map(({ label, count }) => (
+            <li key={label} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1">
+              <span className="text-xs">{label}</span>
+              <span className="text-right text-xs font-semibold tabular-nums">{formatInt(count)}</span>
+              <div aria-hidden="true" className="col-span-2 h-2 rounded-full bg-surface-2">
+                <div
+                  className="h-full rounded-full bg-primary/80"
+                  style={{ width: `${(count / max) * 100}%` }}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="py-6 text-center text-xs text-muted-foreground">
+          Nenhuma parcela {aging ? "em atraso " : "classificável "}no período de vencimento.
+        </p>
+      )}
+      <p className="mt-4 border-t border-border pt-3 text-xs text-muted-foreground">
+        {formatInt(total)} {total === 1 ? "parcela documental" : "parcelas documentais"} no recorte.
+        {" "}{dueLabel}.
+        {position.unclassifiedDocuments > 0 && (
+          <> {formatInt(position.unclassifiedDocuments)} sem classificação na base carregada.</>
+        )}
+      </p>
+    </AnalyticsCard>
   );
 }
 
@@ -1422,6 +1513,9 @@ export function AnalyticsChartView({
       );
     case "financialHealth":
       return <FinancialHealthPanel aggregates={aggregates} />;
+    case "collection":
+    case "collectionAging":
+      return <DocumentaryCollectionChart id={id} aggregates={aggregates} bounds={bounds} />;
     case "repasse":
       return <RepasseChart aggregates={aggregates} bounds={bounds} />;
     case "recurrence":

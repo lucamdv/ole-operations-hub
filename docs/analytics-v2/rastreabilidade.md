@@ -5,8 +5,8 @@
 | # | Módulo | Contrato DP-22 | Estado nesta revisão |
 | --- | --- | --- | --- |
 | 1 | Previsão de Recebimentos | Elegibilidade no fechamento, obrigações e risco próprios. | Chave documental validada no recorte. Entidade econômica entre endossos pendente. |
-| 2 | Funil de Cobrança | Universo de obrigações e situação financeira. | Não iniciado |
-| 3 | Inadimplência por Faixa de Atraso | Universo de obrigações vencidas, situação contratual somente como segmento válido. | Não iniciado |
+| 2 | Funil de Cobrança | Universo de obrigações e situação financeira. | Parcial, posição atual por parcela documental. Contratos, USD, situação de cobrança e cobertura pendentes. |
+| 3 | Inadimplência por Faixa de Atraso | Universo de obrigações vencidas, situação contratual somente como segmento válido. | Parcial, faixas de parcelas documentais na posição atual. Outras unidades, referência histórica e cobertura pendentes. |
 | 4 | Evolução da Inadimplência | Base efetiva na data, preservar denominador contratual da taxa. | Não iniciado |
 | 5 | Repasses Excelsior | Componente e elegibilidade protegidos. | Período externo no Financeiro. |
 | 6 | Composição do Prêmio | Ativas no contratado atual, perspectivas emitida e recebida têm elegibilidade própria. | Parcial, posição atual com filtro |
@@ -18,7 +18,7 @@
 | 12 | Distribuição Etária | Ativas no perfil atual. | Parcial, visão por apólice. Identidade entre contratos em validação. |
 | 13 | Distribuição de Profissões | Ativas no perfil atual, deduplicar após elegibilidade. | Parcial, cobertura auditada |
 | 14 | Inteligência Geográfica | Ativas na exposição atual, privacidade em todos os níveis e combinações. | Parcial, cobertura territorial auditada |
-| 15 | Relações de Beneficiários | Ativas na carteira atual, denominador próprio por perspectiva. | Parcial, cobertura auditada |
+| 15 | Relações de Beneficiários | Ativas na carteira atual, denominador próprio por perspectiva. | Fontes e participações auditadas. Identidade entre apólices, tipos de limite e implantação pendentes. |
 | 16 | Cohorts | Aquisição e permanência efetiva no histórico. | Em investigação |
 | 17 | Volume de Emissões | Eventos elegíveis no período. | Legado |
 | 18 | Reincidência de Erros | Governança e universo de ocorrências. | Legado |

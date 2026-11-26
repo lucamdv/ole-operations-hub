@@ -1,0 +1,32 @@
+# Sprint 2 — Financeiro
+
+## Parcela por documento
+
+O Financeiro ganhou duas visões da posição atual, Funil de cobrança e Inadimplência por faixa de atraso. O servidor usa as parcelas deduplicadas dentro do documento e retorna somente contagens por dia de vencimento e faixa. Os novos painéis recebem o período geral e permitem fixar períodos próprios. Ambos também aparecem no catálogo da comparação existente, que usa os mesmos agregados.
+
+- Funil em barras horizontais, com estados exclusivos e unidade declarada. Vencimentos no dia de referência ainda estão em A vencer. Aberta vencida entra em atraso ou inadimplência pelo limite existente do Cockpit.
+- Faixas em dias corridos desde o vencimento. O total das quatro faixas equivale à soma de atrasadas e inadimplentes no mesmo período. A situação contratual atual da apólice fica fora dessa metodologia.
+- A auditoria real confirmou emissões ativas com parcelas abertas ou com quitação total. Emissões canceladas saem da base. Parcial, estados desconhecidos, inconsistência de quitação e datas inválidas ficam fora das contagens e têm indicador de cobertura.
+- A data civil de quitação usa Fortaleza. A posição permanece atual quando o usuário filtra o vencimento para meses anteriores. A auditoria agregada dos estados e datas fica em [consulta somente leitura](auditoria-cobranca.sql). Os totais reais estão na evidência privada.
+
+## Limites e rastreabilidade
+
+Funil e faixas entregam a unidade documental. Filtros de cobertura e situação de cobrança e perspectivas por contrato e USD ficam pendentes. A chave documental permite contar registros. A mesma obrigação econômica pode aparecer sob endossos distintos e precisa de reconciliação antes de somar valores ou estimar recebimentos. A previsão e a evolução histórica dependem de vínculo, reversões e estado efetivo no fechamento. [Identidade financeira](identidade-obrigacoes.md)
+
+O contrato atual do prêmio e os Repasses Excelsior continuam operando a partir de seus pipelines. As perspectivas adicionais de Composição do Prêmio continuam pendentes de evidência. [Contratos](contratos.md) · [20 módulos e 22 decisões](rastreabilidade.md)
+
+Os arquivos funcionais ficam no agregador, em `documentary-collection.ts`, no catálogo, no dashboard e no teste existente de Analytics. Superpowers orientou TDD, investigação da data e revisão dos limites. Apple Design, Frontend Design e UI/UX Pro Max foram aplicados na reutilização de controles contextuais, tipografia, responsividade e foco. Barras compactas com contagens explícitas seguem os critérios das skills de BI e visualização.
+
+## Revisão e início da carteira
+
+A revisão independente confirmou o isolamento do Repasse e identificou que o PDF da comparação capturava o card sem o selo externo de período. Os dois painéis passaram a indicar o intervalo efetivo, inclusive recortes de um dia, dentro da área capturada.
+
+A auditoria somente leitura de beneficiários confirmou o caminho por cobertura, identificadores de origem presentes e repetidos dentro da mesma apólice, participação total de 100% nas coberturas com beneficiários e um limite em USD positivo representado como texto em cada uma dessas coberturas. A semântica do tipo de limite, a identidade entre apólices e a normalização das variações de parentesco seguem em análise. A avaliação quantitativa fica fora do Git.
+
+A ocupação está registrada em texto no recorte. Não foi identificado código de seis dígitos no campo observado nem uma apólice com mais de um texto profissional. A normalização e a unidade de segurado distinto seguem em aberto.
+
+## Verificação
+
+Playwright conferiu os componentes reais com dados sintéticos em 1366 × 768 e 390 × 844, com regressão dos filtros da Sprint 1. A suíte reconciliou a soma das faixas e os totais do funil, filtrou um único dia, preservou o outro painel e confirmou o período no card exportável. A inspeção visual detectou sobreposição do controle externo no mobile. O layout agora dá linhas próprias ao controle e ao card, com prova de separação vertical e ausência de overflow horizontal. As capturas locais foram revisadas, incluindo o recorte de um dia.
+
+A regressão final passou em 345 verificações com PostgreSQL 17.5 descartável, sem falhas e sem testes omitidos. Typecheck, build cliente/SSR/Nitro/PWA e cinco smoke tests em loopback passaram. O lint manteve 24 avisos preexistentes e zero erros. A conferência com `652bae8` confirmou a igualdade dos trechos protegidos de renderização, tooltip e cálculo dos Repasses, além de ausência de mudanças em fontes, regras e estilos compartilhados.

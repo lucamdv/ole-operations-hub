@@ -3,6 +3,10 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { contractStateOf, type PortfolioState } from "@/lib/analytics/contract-scope";
 import {
+  deriveDocumentaryCollection,
+  type DocumentaryCollection,
+} from "@/lib/analytics/documentary-collection";
+import {
   buildRepasseSeries,
   type MonthlyRepasse,
   type MonthlyRepasseInput,
@@ -40,6 +44,7 @@ export interface AnalyticsAggregates {
   issuancesByMonth: IssuanceBucket[];
   correctionsByPolicy: CorrectionPolicyBucket[];
   financialHealth: FinancialHealth;
+  documentaryCollection: DocumentaryCollection;
   repasseByMonth: RepasseBucket[];
   portfolioStatus: PortfolioStatusSummary;
   policyAges: PolicyAgePoint[];
@@ -373,6 +378,11 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
       issuancesByMonth,
       correctionsByPolicy: classifiedA.correctionsByPolicy,
       financialHealth,
+      documentaryCollection: deriveDocumentaryCollection(
+        dedupedBilling,
+        referenceDate,
+        financialHealth.thresholdDays,
+      ),
       repasseByMonth,
       portfolioStatus: portfolio.status,
       policyAges: portfolio.policyAges,

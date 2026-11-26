@@ -25,11 +25,13 @@ import {
 import type { AnalyticsAggregates } from "@/lib/analytics.functions";
 import { formatInt } from "@/lib/format";
 import type { RecurrenceKpi } from "@/lib/kpis/derive";
+import { cn } from "@/lib/utils";
 
 const periodLabels = {
   issuance: "Período de emissão",
   correction: "Período das correções",
   settlement: "Período de quitação",
+  due: "Período de vencimento",
 } as const;
 
 export function AnalyticsDashboard({
@@ -149,14 +151,19 @@ export function AnalyticsDashboard({
               {ANALYTICS_CHART_IDS.filter((id) => ANALYTICS_MODULES[id].tab === area).map((id) => {
                 const definition = ANALYTICS_MODULES[id];
                 const period = supportsPeriodOverride(id) ? periodControl(id) : undefined;
+                const externalPeriod = period && !definition.contract ? period : undefined;
                 return (
                   <div
                     key={id}
-                    className={definition.width === "full" ? "min-w-0 xl:col-span-2" : "min-w-0"}
+                    className={cn(
+                      "min-w-0",
+                      definition.width === "full" && "xl:col-span-2",
+                      externalPeriod && "grid grid-rows-[auto_1fr]",
+                    )}
                   >
-                    {period && !definition.contract && (
+                    {externalPeriod && (
                       <div className="mb-2 flex justify-end">
-                        <PeriodFilter period={period} />
+                        <PeriodFilter period={externalPeriod} />
                       </div>
                     )}
                     <AnalyticsChartView
