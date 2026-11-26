@@ -16,11 +16,11 @@ export interface ContractScopeProps {
   persistComparisonDraft?: boolean;
 }
 
-function readScope(key: string) {
+function readScope(module: ContractScopedModule, key: string) {
   try {
-    return parseStoredContractStates(localStorage.getItem(key));
+    return parseStoredContractStates(module, localStorage.getItem(key));
   } catch {
-    return resolveContractStates();
+    return resolveContractStates(module);
   }
 }
 
@@ -34,15 +34,18 @@ export function useContractScope(
     module,
     onContractStatesChange ? "comparison-draft" : "dashboard",
   );
-  const [stored, setStored] = useState(() => ({ key: storageKey, states: readScope(storageKey) }));
-  const localStates = stored.key === storageKey ? stored.states : readScope(storageKey);
+  const [stored, setStored] = useState(() => ({
+    key: storageKey,
+    states: readScope(module, storageKey),
+  }));
+  const localStates = stored.key === storageKey ? stored.states : readScope(module, storageKey);
   const states =
     !onContractStatesChange || (persistComparisonDraft && !Array.isArray(contractStates))
       ? localStates
-      : resolveContractStates(Array.isArray(contractStates) ? contractStates : undefined);
+      : resolveContractStates(module, Array.isArray(contractStates) ? contractStates : undefined);
 
   function setStates(next: readonly PortfolioState[]) {
-    const normalized = resolveContractStates(next);
+    const normalized = resolveContractStates(module, next);
     onContractStatesChange?.(normalized);
     if (onContractStatesChange && !persistComparisonDraft) return;
     setStored({ key: storageKey, states: normalized });
@@ -53,5 +56,5 @@ export function useContractScope(
     }
   }
 
-  return { states, setStates };
+  return { states, setStates, resetStates: () => setStates(resolveContractStates(module)) };
 }

@@ -4,18 +4,18 @@
 
 | # | Módulo | Contrato DP-22 | Estado nesta revisão |
 | --- | --- | --- | --- |
-| 1 | Previsão de Recebimentos | Elegibilidade no fechamento, obrigações e risco próprios. | Em investigação |
+| 1 | Previsão de Recebimentos | Elegibilidade no fechamento, obrigações e risco próprios. | Chave documental validada no recorte. Entidade econômica entre endossos pendente. |
 | 2 | Funil de Cobrança | Universo de obrigações e situação financeira. | Não iniciado |
 | 3 | Inadimplência por Faixa de Atraso | Universo de obrigações vencidas, situação contratual somente como segmento válido. | Não iniciado |
 | 4 | Evolução da Inadimplência | Base efetiva na data, preservar denominador contratual da taxa. | Não iniciado |
-| 5 | Repasses Excelsior | Componente e elegibilidade protegidos. | Legado preservado, verificação em andamento |
+| 5 | Repasses Excelsior | Componente e elegibilidade protegidos. | Período externo no Financeiro. |
 | 6 | Composição do Prêmio | Ativas no contratado atual, perspectivas emitida e recebida têm elegibilidade própria. | Parcial, posição atual com filtro |
 | 7 | LTV | Histórico completo do cliente elegível. | Em investigação |
 | 8 | CAC | Aquisição no período e clientes distintos. | Em investigação |
 | 9 | Evolução da Carteira Ativa | Base e transições efetivas em cada fechamento. | Em investigação |
-| 10 | Situação das Apólices | Ativas na posição atual, todas as combinações disponíveis. | Parcial, filtro na tela atual |
+| 10 | Situação das Apólices | Três situações no padrão da posição atual, qualquer combinação disponível. | Filtro e restauração na Carteira. |
 | 11 | Retenção, Cancelamentos e Churn | Preservar populações e eventos históricos. | Em investigação |
-| 12 | Distribuição Etária | Ativas no perfil atual. | Parcial, filtro e completude na visão por apólice |
+| 12 | Distribuição Etária | Ativas no perfil atual. | Parcial, visão por apólice. Identidade entre contratos em validação. |
 | 13 | Distribuição de Profissões | Ativas no perfil atual, deduplicar após elegibilidade. | Parcial, cobertura auditada |
 | 14 | Inteligência Geográfica | Ativas na exposição atual, privacidade em todos os níveis e combinações. | Parcial, cobertura territorial auditada |
 | 15 | Relações de Beneficiários | Ativas na carteira atual, denominador próprio por perspectiva. | Parcial, cobertura auditada |
@@ -45,9 +45,9 @@
 | DP-14 | PNG, SVG, Excel e PDF | PDF legado, extensão Sprint 7 |
 | DP-15 | Insights determinísticos | Sprint 8 |
 | DP-16 | Preservar metas existentes | Princípio transversal |
-| DP-17 | Últimos filtros, sem novos perfis nomeados | Persistência DP-22, comparações nomeadas existentes preservadas |
+| DP-17 | Últimos filtros, sem novos perfis nomeados | Preferências de situação e período por usuário. Comparações nomeadas preservadas. |
 | DP-18 | Apresentação com seleção | Sprint 7 |
 | DP-19 | Qualidade e última atualização | Sprint 8, baseline de completude DP-22 |
 | DP-20 | Revalidação em acesso, sincronização e sob solicitação | Sprint 8 |
-| DP-21 | Permissões granulares | Sprint 0, inventário preliminar. Alteração depende de matriz validada. |
-| DP-22 | Escopo contratual por módulo e padrão Ativas | Auditoria e núcleo de filtro. Histórico, distinção de pessoas e superfícies futuras ainda pendentes. |
+| DP-21 | Permissões granulares | [Matriz atual](permissoes.md). Alteração depende de prova em Preview e aprovação. |
+| DP-22 | Escopo por módulo. Ativas por padrão, exceto Situação das Apólices. | Filtros locais e comparação existente. Histórico, identidade entre contratos, mapas, insights, drill-down, exportações e relatórios abrangentes pendentes. |

@@ -16,9 +16,13 @@ import {
 } from "recharts";
 import { ResponsiveContainer } from "@/components/charts/in-view-container";
 import { ContractScopeFilter } from "@/components/analytics/contract-scope-filter";
+import type { PanelPeriodControl } from "@/components/analytics/contextual-filters";
 import { useContractScope, type ContractScopeProps } from "@/hooks/use-contract-scope";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { REPASSE_RULES } from "@/lib/analytics/repasse-rules";
+import { countChartLayout } from "@/lib/analytics/chart-presentation";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { ANALYTICS_MODULES, ANALYTICS_TABS, type AnalyticsChartId, type AnalyticsTab } from "@/lib/analytics/module-config";
 import { scopePortfolioStatus } from "@/lib/analytics/contract-scope";
 import { buildDynamicAgeHistogram, buildDynamicHistogram } from "@/lib/analytics/dashboard-core";
 import type { AnalyticsAggregates } from "@/lib/analytics.functions";
@@ -27,34 +31,23 @@ import { formatCompact, formatInt, formatUSD } from "@/lib/format";
 import type { RecurrenceKpi } from "@/lib/kpis/derive";
 import { cn } from "@/lib/utils";
 
-export type AnalyticsCategory = "operational" | "financial";
-export type AnalyticsChartId =
-  | "portfolioStatus"
-  | "ageDistribution"
-  | "coveragePremium"
-  | "financialHealth"
-  | "repasse"
-  | "recurrence"
-  | "corrections"
-  | "issuances";
+export type { AnalyticsChartId } from "@/lib/analytics/module-config";
 
 export interface AnalyticsCatalogItem {
   id: AnalyticsChartId;
   title: string;
   description: string;
-  category: AnalyticsCategory;
-  categoryLabel: "Operacional" | "Financeiro";
+  category: Exclude<AnalyticsTab, "overview">;
+  categoryLabel: (typeof ANALYTICS_TABS)[number]["label"];
   chartType: "Indicadores" | "Lista" | "Histograma" | "Barras" | "Composto";
   thumbnail: readonly number[];
 }
 
-export const ANALYTICS_CATALOG: readonly AnalyticsCatalogItem[] = [
+const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "categoryLabel">[] = [
   {
     id: "recurrence",
     title: "Reincidências por tipo de erro",
     description: "Ocorrências reincidentes no mês selecionado.",
-    category: "operational",
-    categoryLabel: "Operacional",
     chartType: "Lista",
     thumbnail: [35, 72, 48, 86, 54],
   },
@@ -62,8 +55,6 @@ export const ANALYTICS_CATALOG: readonly AnalyticsCatalogItem[] = [
     id: "corrections",
     title: "Endossos de correção por apólice",
     description: "Distribuição dinâmica das correções na carteira.",
-    category: "operational",
-    categoryLabel: "Operacional",
     chartType: "Histograma",
     thumbnail: [88, 66, 43, 25, 12],
   },
@@ -71,8 +62,6 @@ export const ANALYTICS_CATALOG: readonly AnalyticsCatalogItem[] = [
     id: "issuances",
     title: "Emissões por mês e por tipo",
     description: "Apólices, A de fatura, A de correção e C.",
-    category: "operational",
-    categoryLabel: "Operacional",
     chartType: "Barras",
     thumbnail: [42, 64, 53, 78, 68],
   },
@@ -80,8 +69,6 @@ export const ANALYTICS_CATALOG: readonly AnalyticsCatalogItem[] = [
     id: "portfolioStatus",
     title: "Situação das apólices",
     description: "Apólices ativas, canceladas e suspensas.",
-    category: "financial",
-    categoryLabel: "Financeiro",
     chartType: "Indicadores",
     thumbnail: [84, 24, 14],
   },
@@ -89,17 +76,13 @@ export const ANALYTICS_CATALOG: readonly AnalyticsCatalogItem[] = [
     id: "ageDistribution",
     title: "Apólices por faixa etária",
     description: "Distribuição dinâmica de idade dos segurados.",
-    category: "financial",
-    categoryLabel: "Financeiro",
     chartType: "Histograma",
     thumbnail: [21, 48, 76, 62, 29],
   },
   {
     id: "coveragePremium",
     title: "Prêmio gerado por cobertura",
-    description: "Participação de cada cobertura no prêmio da carteira ativa.",
-    category: "financial",
-    categoryLabel: "Financeiro",
+    description: "Participação de cada cobertura no prêmio da carteira atual.",
     chartType: "Barras",
     thumbnail: [88, 70, 51, 34, 19],
   },
@@ -107,8 +90,6 @@ export const ANALYTICS_CATALOG: readonly AnalyticsCatalogItem[] = [
     id: "financialHealth",
     title: "Saúde financeira da carteira",
     description: "Contratos em conformidade, atrasados e inadimplentes.",
-    category: "financial",
-    categoryLabel: "Financeiro",
     chartType: "Indicadores",
     thumbnail: [82, 48, 23],
   },
@@ -116,12 +97,16 @@ export const ANALYTICS_CATALOG: readonly AnalyticsCatalogItem[] = [
     id: "repasse",
     title: "Repasse Excelsior mês a mês",
     description: "Repasse líquido e sua composição mensal.",
-    category: "financial",
-    categoryLabel: "Financeiro",
     chartType: "Composto",
     thumbnail: [32, 51, 44, 71, 83],
   },
 ] as const;
+
+export const ANALYTICS_CATALOG: readonly AnalyticsCatalogItem[] = CHART_METADATA.map((chart) => {
+  const category = ANALYTICS_MODULES[chart.id].tab;
+  const categoryLabel = ANALYTICS_TABS.find(({ id }) => id === category)!.label;
+  return { ...chart, category, categoryLabel };
+});
 
 export interface AnalyticsRangeBounds {
   from: string | null;
@@ -329,6 +314,7 @@ export function PolicyAgeHistogram({
     .filter((policy) => scope.states.includes(policy.state))
     .map((policy) => policy.age);
   const data = buildDynamicAgeHistogram(ages);
+  const layout = countChartLayout(data.map(({ count }) => count));
   const selectedPolicies = scopePortfolioStatus(
     aggregates.portfolioStatus,
     scope.states,
@@ -367,18 +353,24 @@ export function PolicyAgeHistogram({
           }
         />
       ) : (
-        <div className="h-[300px] w-full min-w-0 sm:h-[340px]">
+        <div className="w-full min-w-0" style={{ height: layout.height }}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data} margin={{ top: 28, right: 16, left: 0, bottom: 8 }}>
               <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
               <XAxis {...chartXAxisProps} dataKey="label" />
-              <YAxis {...chartYAxisProps} />
+              <YAxis {...chartYAxisProps} ticks={layout.ticks} domain={layout.domain} />
               <Tooltip
                 {...tooltipProps}
                 formatter={(value) => [formatInt(Number(value)), "Apólices"]}
                 labelFormatter={(label) => `${label} anos`}
               />
-              <Bar dataKey="count" name="Apólices" fill="var(--info)" radius={[6, 6, 0, 0]}>
+              <Bar
+                dataKey="count"
+                name="Apólices"
+                fill="var(--info)"
+                radius={[6, 6, 0, 0]}
+                maxBarSize={layout.maxBarSize}
+              >
                 <LabelList
                   dataKey="count"
                   position="top"
@@ -444,12 +436,15 @@ const INITIAL_COVERAGE_VISIBILITY: CoverageRecipientVisibility = {
 export function CoveragePremiumChart({
   aggregates,
   bounds,
+  periodControl,
   ...selection
 }: {
   aggregates: AnalyticsAggregates;
   bounds: AnalyticsRangeBounds;
+  periodControl?: PanelPeriodControl;
 } & ContractScopeProps) {
   const scope = useContractScope("coveragePremium", selection);
+  const mobile = useIsMobile();
   const [visibleRecipients, setVisibleRecipients] = useState<CoverageRecipientVisibility>(
     INITIAL_COVERAGE_VISIBILITY,
   );
@@ -513,7 +508,7 @@ export function CoveragePremiumChart({
     }),
     { excelsiorUsd: 0, oleUsd: 0, brokerageUsd: 0, visiblePremiumUsd: 0 },
   );
-  const chartHeight = Math.max(300, data.length * 42 + 36);
+  const chartHeight = Math.max(140, data.length * 42 + 42);
   const activeRecipients = COVERAGE_RECIPIENTS.filter(
     (recipient) => visibleRecipients[recipient.id],
   );
@@ -535,7 +530,7 @@ export function CoveragePremiumChart({
     <AnalyticsCard
       title="Prêmio gerado por cobertura"
       subtitle="Prêmio contratado na carteira atual. O período limita o mês de emissão, e a situação é a da posição atual."
-      actions={<ContractScopeFilter {...scope} />}
+      actions={<ContractScopeFilter {...scope} period={periodControl} />}
     >
       {scope.states.length === 0 ? (
         <EmptyChart text={noContractSelection} />
@@ -615,7 +610,7 @@ export function CoveragePremiumChart({
                       {...chartYAxisProps}
                       type="category"
                       dataKey="displayName"
-                      width={156}
+                      width={mobile ? 105 : 156}
                       allowDecimals={undefined}
                     />
                     <Tooltip
@@ -850,11 +845,13 @@ export function RecurrencePanel({
   month,
   onMonthChange,
   loading,
+  monthControl,
 }: {
   recurrence: RecurrenceKpi | null;
   month: string;
   onMonthChange?: (month: string) => void;
   loading?: boolean;
+  monthControl?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const rows = useMemo(() => {
@@ -880,16 +877,18 @@ export function RecurrencePanel({
       title="Reincidências por tipo de erro"
       subtitle="Visão mensal dos erros conhecidos. Persistências da mesma ocorrência dentro do mês são contadas uma única vez."
       actions={
-        <label className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-          Mês
-          <input
-            type="month"
-            value={month}
-            onChange={(event) => onMonthChange?.(event.target.value)}
-            disabled={!onMonthChange}
-            className="h-8 rounded-lg border border-border bg-surface-2 px-2 font-mono text-[11px] text-foreground outline-none focus:border-primary disabled:opacity-70"
-          />
-        </label>
+        monthControl ?? (
+          <label className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+            Mês
+            <input
+              type="month"
+              value={month}
+              onChange={(event) => onMonthChange?.(event.target.value)}
+              disabled={!onMonthChange}
+              className="h-8 rounded-lg border border-border bg-surface-2 px-2 font-mono text-[11px] text-foreground outline-none focus:border-primary disabled:opacity-70"
+            />
+          </label>
+        )
       }
     >
       <div className="grid gap-3 sm:grid-cols-3">
@@ -970,6 +969,7 @@ export function CorrectionHistogram({
       sum + policy.correctionMonths.filter((month) => monthInRange(month, bounds)).length,
     0,
   );
+  const layout = countChartLayout(data.map(({ count }) => count));
 
   return (
     <AnalyticsCard
@@ -984,18 +984,24 @@ export function CorrectionHistogram({
       {data.length === 0 ? (
         <EmptyChart text="Sem apólices para compor o histograma." />
       ) : (
-        <div className="h-[300px] w-full min-w-0 sm:h-[340px]">
+        <div className="w-full min-w-0" style={{ height: layout.height }}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data} margin={{ top: 28, right: 16, left: 0, bottom: 8 }}>
               <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
               <XAxis {...chartXAxisProps} dataKey="label" />
-              <YAxis {...chartYAxisProps} />
+              <YAxis {...chartYAxisProps} ticks={layout.ticks} domain={layout.domain} />
               <Tooltip
                 {...tooltipProps}
                 formatter={(value) => [formatInt(Number(value)), "Apólices"]}
                 labelFormatter={(label) => `${label} correção(ões)`}
               />
-              <Bar dataKey="count" name="Apólices" fill="var(--primary)" radius={[6, 6, 0, 0]}>
+              <Bar
+                dataKey="count"
+                name="Apólices"
+                fill="var(--primary)"
+                radius={[6, 6, 0, 0]}
+                maxBarSize={layout.maxBarSize}
+              >
                 <LabelList
                   dataKey="count"
                   position="top"
@@ -1386,6 +1392,8 @@ export function AnalyticsChartView({
   onRecurrenceMonthChange,
   bounds,
   loadingRecurrence,
+  periodControl,
+  monthControl,
   ...contractScope
 }: {
   id: AnalyticsChartId;
@@ -1395,6 +1403,8 @@ export function AnalyticsChartView({
   onRecurrenceMonthChange?: (month: string) => void;
   bounds: AnalyticsRangeBounds;
   loadingRecurrence?: boolean;
+  periodControl?: PanelPeriodControl;
+  monthControl?: ReactNode;
 } & ContractScopeProps) {
   switch (id) {
     case "portfolioStatus":
@@ -1402,7 +1412,14 @@ export function AnalyticsChartView({
     case "ageDistribution":
       return <PolicyAgeHistogram aggregates={aggregates} {...contractScope} />;
     case "coveragePremium":
-      return <CoveragePremiumChart aggregates={aggregates} bounds={bounds} {...contractScope} />;
+      return (
+        <CoveragePremiumChart
+          aggregates={aggregates}
+          bounds={bounds}
+          periodControl={periodControl}
+          {...contractScope}
+        />
+      );
     case "financialHealth":
       return <FinancialHealthPanel aggregates={aggregates} />;
     case "repasse":
@@ -1414,6 +1431,7 @@ export function AnalyticsChartView({
           month={recurrenceMonth}
           onMonthChange={onRecurrenceMonthChange}
           loading={loadingRecurrence}
+          monthControl={monthControl}
         />
       );
     case "corrections":

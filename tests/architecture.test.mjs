@@ -216,8 +216,9 @@ test("UI oculta SOLUCIONAR e preserva integração legada fora da interface", as
   assert.doesNotMatch(envExample, /^VITE_N8N_CORRECTION_WEBHOOK_URL=/m);
 });
 
-test("analytics exibe somente os painéis operacionais e financeiros definidos", async () => {
-  const analytics = await read("src/routes/_authenticated/analytics.tsx");
+test("analytics preserva os painéis existentes e organiza as quatro áreas do catálogo", async () => {
+  const analytics = await read("src/components/analytics/analytics-dashboard.tsx");
+  const modules = await read("src/lib/analytics/module-config.ts");
   const policiesPage = await read("src/routes/_authenticated/apolices.index.tsx");
   const charts = await read("src/components/analytics/dashboard-charts.tsx");
   const settings = await read("src/components/settings/metas-tab.tsx");
@@ -277,9 +278,10 @@ test("analytics exibe somente os painéis operacionais e financeiros definidos",
   assert.match(migration, /REVOKE ALL.*anon, authenticated/);
   assert.match(responseModeMigration, /UNIQUE \(incident_key, detected_at, mode\)/);
   assert.match(kpiServer, /\.eq\("mode", "production"\)/);
-  assert.match(analytics, /Pasta \{category === "operational"/);
-  assert.match(analytics, /label="Operacional"/);
-  assert.match(analytics, /label="Financeiro"/);
+  for (const area of ["Visão Geral", "Financeiro", "Carteira", "Operacional"]) {
+    assert.ok(modules.includes(area));
+  }
+  assert.match(analytics, /<AnalyticsChartView/);
   assert.match(charts, /type="month"/);
   assert.match(charts, /KNOWN_AUDIT_ERROR_TYPES/);
   assert.match(charts, /endossoAFatura/);
@@ -293,8 +295,8 @@ test("analytics exibe somente os painéis operacionais e financeiros definidos",
   assert.match(charts, /dataKey="oleUsd"/);
   assert.match(charts, /visibleRecipients/);
   assert.match(settings, /inadimplenciaDias/);
-  assert.match(analytics, /PolicyAgeHistogram/);
-  assert.match(analytics, /CoveragePremiumChart/);
+  assert.match(modules, /ageDistribution:\s*\{\s*tab: "portfolio"/);
+  assert.match(modules, /coveragePremium:\s*\{\s*tab: "financial"/);
   assert.match(policiesPage, /useKpiTargets/);
   assert.match(policiesPage, /targets\.inadimplenciaDias/);
   assert.doesNotMatch(policiesPage, /usePolicyStatusRules/);
@@ -309,7 +311,7 @@ test("analytics exibe somente os painéis operacionais e financeiros definidos",
 });
 
 test("analytics permite comparar, manipular, salvar e exportar painéis", async () => {
-  const analytics = await read("src/routes/_authenticated/analytics.tsx");
+  const analytics = await read("src/components/analytics/analytics-dashboard.tsx");
   const charts = await read("src/components/analytics/dashboard-charts.tsx");
   const dialog = await read("src/components/analytics/compare-dialog.tsx");
   const comparison = await read("src/routes/_authenticated/analytics_.comparar.tsx");

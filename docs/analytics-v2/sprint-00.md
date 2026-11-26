@@ -1,5 +1,7 @@
 # Sprint 0 — Baseline de dados e escopo contratual DP-22
 
+A revisão posterior qualificou a chave de cobrança por documento e distinguiu substituições não reconciliadas. Registrou também a matriz atual de papéis e a evidência de produção e homologação disponível. [Identidades](identidade-obrigacoes.md) · [Permissões](permissoes.md) · [Ambientes](ambientes.md)
+
 Baseline do repositório e do domínio oficial no commit `652bae8f87a23a0ceb8697374c2d9854b8b9e5d9`. Trabalho local na branch `feat/analytics-v2`.
 
 ## Auditoria da posição atual
@@ -36,7 +38,7 @@ Profissão usa `itens[].dados_item.ocupacao`. Parentesco e participação usam `
 | Tabelas operacionais | Catálogo confirmou RLS em apólices, endossos, cobranças e auditorias. Grants de tabela e acesso efetivo pelo PostgREST são verificações distintas. | Medir autorização efetiva por papel antes de aprovar qualquer matriz nova. |
 | Drill-down, exportação de registros, sensibilidade e relatórios | Capacidade nova a validar contra os papéis e as políticas originais. | Bloqueados para mudanças de permissão. Sem alteração de privilégios nesta fatia. |
 
-O runtime roteia Production em modo produtivo a `public`, e Preview, desenvolvimento e modo de teste a `homolog`. O ID em `supabase/config.toml` diverge da documentação do projeto hospedado. A vinculação inequívoca da configuração de cada deployment e de desenvolvimento continua pendente. A auditoria consultou o projeto `OleCockpit` identificado pelo catálogo e pela documentação. Nenhuma migration, integração, mudança de configuração ou escrita remota foi executada.
+O runtime roteia Production em modo produtivo a `public`, e Preview, desenvolvimento e modo de teste a `homolog`. O ID em `supabase/config.toml` identifica a stack local. A auditoria consultou o projeto `OleCockpit`, confirmado pelo catálogo, pela documentação e pelo bundle de Production. A URL efetiva do servidor no futuro Preview ainda precisa de verificação antes de escrita. A etapa executou somente consultas. [Evidências de ambiente](ambientes.md)
 
 ## Alterações e validação
 

@@ -1,10 +1,10 @@
-import { ChevronDown } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
-  CONTRACT_STATES,
-  resolveContractStates,
-  type PortfolioState,
-} from "@/lib/analytics/contract-scope";
+  ContextualFilters,
+  PanelPeriodFields,
+  type PanelPeriodControl,
+} from "./contextual-filters";
+import { CONTRACT_STATES, type PortfolioState } from "@/lib/analytics/contract-scope";
+import { formatPanelPeriod } from "@/lib/analytics/date-filter";
 
 const labels: Record<PortfolioState, string> = {
   ATIVA: "Ativas",
@@ -15,26 +15,27 @@ const labels: Record<PortfolioState, string> = {
 export function ContractScopeFilter({
   states,
   setStates,
+  resetStates,
+  period,
 }: {
   states: readonly PortfolioState[];
   setStates: (next: readonly PortfolioState[]) => void;
+  resetStates: () => void;
+  period?: PanelPeriodControl;
 }) {
-  const scope = states.length === 0 ? "Nenhuma" : states.map((state) => labels[state]).join(", ");
+  const scope =
+    states.length === 0
+      ? "Nenhuma"
+      : states.length === CONTRACT_STATES.length
+        ? "Todas as situações"
+        : states.map((state) => labels[state]).join(", ");
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-left text-xs outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span>
-            <span className="block font-medium">Situação contratual</span>
-            <span className="block text-[11px] text-muted-foreground">{scope}</span>
-          </span>
-          <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-60 motion-reduce:animate-none!">
+    <ContextualFilters
+      label={period ? "Filtros do painel" : "Situação contratual"}
+      summary={period ? `${scope} · ${formatPanelPeriod(period.value, period.own)}` : scope}
+    >
+      {period && <PanelPeriodFields period={period} />}
+      <div>
         <fieldset>
           <legend className="mb-1 text-sm font-semibold">Situação contratual</legend>
           {CONTRACT_STATES.map((state) => (
@@ -57,12 +58,12 @@ export function ContractScopeFilter({
         </fieldset>
         <button
           type="button"
-          onClick={() => setStates(resolveContractStates())}
+          onClick={resetStates}
           className="mt-1 inline-flex min-h-11 items-center rounded-md text-xs font-medium text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
         >
           Restaurar padrão
         </button>
-      </PopoverContent>
-    </Popover>
+      </div>
+    </ContextualFilters>
   );
 }

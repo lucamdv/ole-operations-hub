@@ -3,7 +3,6 @@ import { BarChart3, Check, GitCompareArrows, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   ANALYTICS_CATALOG,
-  type AnalyticsCategory,
   type AnalyticsChartId,
 } from "@/components/analytics/dashboard-charts";
 import { Button } from "@/components/ui/button";
@@ -17,9 +16,10 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { readComparisonViews, type SavedComparisonView } from "@/lib/analytics/comparison-views";
+import { ANALYTICS_TABS, type AnalyticsTab } from "@/lib/analytics/module-config";
 import { cn } from "@/lib/utils";
 
-type CategoryFilter = "all" | AnalyticsCategory;
+type CategoryFilter = "all" | Exclude<AnalyticsTab, "overview">;
 type TypeFilter = "all" | (typeof ANALYTICS_CATALOG)[number]["chartType"];
 
 export function CompareChartsDialog() {
@@ -94,8 +94,9 @@ export function CompareChartsDialog() {
               className="h-9 rounded-lg border border-border bg-surface-2 px-3 text-[11.5px] outline-none focus:border-primary"
             >
               <option value="all">Todas as categorias</option>
-              <option value="operational">Operacional</option>
-              <option value="financial">Financeiro</option>
+              {ANALYTICS_TABS.filter(({ id }) => id !== "overview").map(({ id, label }) => (
+                <option key={id} value={id}>{label}</option>
+              ))}
             </select>
           </div>
 

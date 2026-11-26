@@ -99,3 +99,8 @@ export function formatRangeBadge(state: DateRangeState): string | null {
   if (from) return `desde ${monthShort(from)}`;
   return `até ${monthShort(to!)}`;
 }
+
+export function formatPanelPeriod(state: DateRangeState, own: boolean) {
+  const label = formatRangeBadge(state) ?? PRESET_LABELS[state.preset];
+  return own ? `${label} · próprio` : label;
+}

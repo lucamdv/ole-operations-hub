@@ -2,7 +2,7 @@
 
 | Métrica | Universo, unidade e referência |
 | --- | --- |
-| Situação das apólices | Uma apólice por situação contratual efetiva na posição atual. Total é a soma das situações selecionadas. |
+| Situação das apólices | Uma apólice por situação contratual efetiva na posição atual. Inicia e restaura com as três situações. Total é a soma das selecionadas. |
 | Distribuição etária inicial | Uma observação por apólice elegível com idade civil válida do segurado. Denominador de completude é o número de apólices elegíveis, inclusive sem idade válida. Uma visão futura por pessoas requer identidade estável e deduplica após o filtro. |
 | Prêmio contratado por cobertura | Apólices da posição atual, filtradas antes de combinar coberturas. O período existente limita o mês de emissão e não reconstrói posições passadas. Somente valores comprovadamente USD podem compor a nova análise. |
 | Profissões | Aplicar situação às apólices e depois deduplicar segurados com chave estável. Completude por apólice e distribuição por segurado são contratos distintos. |

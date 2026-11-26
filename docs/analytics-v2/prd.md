@@ -4,7 +4,9 @@ O Analytics serve à leitura executiva e à investigação financeira, operacion
 
 ## DP-22 — Situação contratual
 
-Composição, perfil, exposição e completude da carteira atual usam apólices ativas por padrão. Cada módulo aplicável aceita qualquer combinação de Ativas, Suspensas e Canceladas. A última seleção pertence ao usuário e ao módulo. A restauração volta a Ativas. A seleção explicitamente vazia apresenta um estado vazio e continua vazia ao reabrir.
+Composição, perfil, exposição e completude da carteira atual usam apólices ativas por padrão. **Situação das Apólices** começa com Ativas, Suspensas e Canceladas, pois descreve a carteira atual inteira. Cada módulo aplicável aceita qualquer combinação. A última seleção pertence ao usuário e ao módulo. A restauração usa o padrão do catálogo. A seleção explicitamente vazia continua vazia ao reabrir.
+
+Os filtros contextuais mostram as dimensões aplicáveis ao módulo. As janelas de eventos aceitam período próprio ou herdam o período geral, conforme a competência indicada. Em telas pequenas, o conteúdo abre em painel inferior com margem, fechamento acessível e foco restaurado. Em desktop, abre junto ao controle.
 
 A situação é contratual. Inadimplência financeira por si só mantém a apólice ativa. A elegibilidade é aplicada às apólices antes de consolidar segurados, beneficiários ou clientes distintos. Os mesmos critérios precisam acompanhar gráficos, KPIs, numeradores e denominadores, mapas, insights, drill-down, comparações, exportações, relatórios e apresentação.
 
@@ -17,4 +19,4 @@ Em uma análise histórica, a situação é a que vigorava na data de referênci
 - Conferir escopo e data visíveis em desktop e mobile, inclusive por teclado. Exportações, relatórios e apresentação devem levar o escopo efetivo.
 - Preservar Repasses Excelsior em fontes, elegibilidade, regras, apresentação e resultados. O filtro DP-22 fica fora desse gráfico.
 
-[Rastreabilidade](rastreabilidade.md) · [Contratos de aplicação](contratos.md) · [Auditoria da Sprint 0](sprint-00.md)
+[Rastreabilidade](rastreabilidade.md) · [Contratos de aplicação](contratos.md) · [Auditoria da Sprint 0](sprint-00.md) · [Fundação da Sprint 1](sprint-01.md)
