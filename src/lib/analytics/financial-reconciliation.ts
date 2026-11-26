@@ -11,6 +11,8 @@ export interface DocumentaryInstallment {
   /** Data registrada no documento e identidade da quitação comprovada na fonte. */
   payment: { date: string | null; usdCents: number; identity?: string } | null;
   hasReversal?: boolean;
+  /** Elo documental comprovado quando a cobrança antecessora não está disponível. */
+  confirmedLineage?: true;
 }
 
 export interface VerifiedReplacement {
@@ -29,9 +31,11 @@ type IssueReason =
   | "payment-conflict"
   | "reversal-evidence";
 
-interface ReconciliationIssue {
+export interface ReconciliationIssue {
   documentaryIds: string[];
   reason: IssueReason;
+  affectsOpen?: false;
+  affectsPayments?: false;
 }
 
 interface ReconciledPayment {
@@ -151,7 +155,7 @@ export function reconcileObligations(
       row = successor === undefined ? undefined : byId.get(successor);
     }
     chains.set(root, chain);
-    if (chain.length > 1) verifiedRoots.add(root.id);
+    if (chain.length > 1 || root.confirmedLineage) verifiedRoots.add(root.id);
   }
 
   const overlappingPaidRoots: Set<string>[] = [];
@@ -195,8 +199,7 @@ export function reconcileObligations(
           !observed ||
           evidence.amountUsdCents !== payment.usdCents ||
           observed.usdCents !== payment.usdCents ||
-          identityConflict ||
-          (!sameIdentity && !transfers.has(evidence.id))
+          identityConflict
         ) {
           paymentReason ??= "payment-conflict";
         }
@@ -216,7 +219,14 @@ export function reconcileObligations(
       issues.push({ documentaryIds, reason });
       continue;
     }
-    if (paymentReason) issues.push({ documentaryIds, reason: paymentReason });
+    if (paymentReason) {
+      issues.push({
+        documentaryIds,
+        reason: paymentReason,
+        affectsOpen:
+          terminal.payment !== null || terminal.disposition === "terminated" ? false : undefined,
+      });
+    }
     obligations.push({
       id: root.id,
       policyId: root.policyId,
@@ -245,6 +255,7 @@ export function reconcileObligations(
     paymentOwners.set(identity, root);
   }
   for (const roots of overlappingPaidRoots) {
+    if ([...roots].every((id) => verifiedRoots.has(id) && obligationsById.has(id))) continue;
     const identities = new Set([...roots].map((id) => obligationsById.get(id)?.payment?.identity));
     if (identities.has(undefined) || identities.size !== roots.size) {
       for (const id of roots) ambiguous.add(id);
@@ -255,7 +266,11 @@ export function reconcileObligations(
     if (!obligation || obligation.paymentStatus === "indeterminate") continue;
     obligation.payment = null;
     obligation.paymentStatus = "indeterminate";
-    issues.push({ documentaryIds: obligation.documentaryIds, reason: "ambiguous-payment" });
+    issues.push({
+      documentaryIds: obligation.documentaryIds,
+      reason: "ambiguous-payment",
+      affectsOpen: false,
+    });
   }
   for (const id of byId.keys()) {
     if (!rootsByRecord.has(id))
@@ -271,7 +286,9 @@ export function receiptsInMonth(result: Reconciliation, month: string) {
   const unallocatedPaymentCount = result.obligations.filter(
     ({ payment }) => payment?.date === null,
   ).length;
-  const hasGaps = result.issues.length > 0 || unallocatedPaymentCount > 0;
+  const hasGaps =
+    result.issues.some(({ affectsPayments }) => affectsPayments !== false) ||
+    unallocatedPaymentCount > 0;
   return {
     receipts,
     verifiedUsdCents: receipts.reduce((sum, row) => sum + row.usdCents, 0),

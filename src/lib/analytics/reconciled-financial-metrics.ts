@@ -94,7 +94,7 @@ export function deriveReconciledCollection(result: Reconciliation, position: Col
   const verifiedForecast = forecast.items.some(
     ({ classification }) => classification !== "indeterminate",
   );
-  const sourceGaps = result.issues.length > 0;
+  const sourceGaps = result.issues.some(({ affectsOpen }) => affectsOpen !== false);
   const forecastGaps = sourceGaps || forecast.status === "partial";
   const agingGaps = sourceGaps || overdue.some(({ canPay }) => canPay === null);
   const verifiedAging = overdue.some(({ canPay }) => canPay !== null);
@@ -121,9 +121,10 @@ export function deriveReconciledCollection(result: Reconciliation, position: Col
 export function deriveRealizedLtv(
   result: Reconciliation,
   customerByPolicy: ReadonlyMap<string, string>,
-  referenceDate: string,
+  referenceDate?: string,
 ) {
-  if (!isCivilDate(referenceDate)) throw new Error("Data de corte inválida para LTV");
+  if (referenceDate !== undefined && !isCivilDate(referenceDate))
+    throw new Error("Data de corte inválida para LTV");
   const customers = new Map<
     string,
     { customerId: string; paidUsdCents: number; paymentCount: number }
@@ -134,9 +135,9 @@ export function deriveRealizedLtv(
     if (!payment) continue;
     if (!payment.date) {
       unallocatedPaymentCount += 1;
-      continue;
+      if (referenceDate) continue;
     }
-    if (payment.date > referenceDate) continue;
+    if (payment.date && referenceDate && payment.date > referenceDate) continue;
     const customerId = customerByPolicy.get(policyId);
     if (!customerId) {
       unattributedPaymentCount += 1;
@@ -149,7 +150,9 @@ export function deriveRealizedLtv(
   }
   const rows = [...customers.values()];
   const hasGaps =
-    result.issues.length > 0 || unallocatedPaymentCount > 0 || unattributedPaymentCount > 0;
+    result.issues.some(({ affectsPayments }) => affectsPayments !== false) ||
+    (referenceDate !== undefined && unallocatedPaymentCount > 0) ||
+    unattributedPaymentCount > 0;
   return {
     customers: rows,
     verifiedUsdCents: rows.reduce((sum, row) => sum + row.paidUsdCents, 0),

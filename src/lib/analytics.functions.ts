@@ -1,6 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import {
+  deriveBeneficiaryRelationsByState,
+  type BeneficiaryRelationsByState,
+} from "@/lib/analytics/beneficiary-relations";
 import { contractStateOf, type PortfolioState } from "@/lib/analytics/contract-scope";
 import {
   deriveDocumentaryCollection,
@@ -12,6 +16,8 @@ import {
   type MonthlyRepasseInput,
 } from "@/lib/analytics/repasse-rules";
 import { derivePaidActivePremiums } from "@/lib/analytics/paid-active";
+import { buildFinancialReadModel, type FinancialReadModel } from "@/lib/analytics/financial-read-model";
+import { documentLineageId } from "@/lib/analytics/document-lineage";
 import {
   classifyAEndorsements,
   deriveFinancialHealth,
@@ -45,9 +51,11 @@ export interface AnalyticsAggregates {
   correctionsByPolicy: CorrectionPolicyBucket[];
   financialHealth: FinancialHealth;
   documentaryCollection: DocumentaryCollection;
+  financialEvidence?: FinancialReadModel;
   repasseByMonth: RepasseBucket[];
   portfolioStatus: PortfolioStatusSummary;
   policyAges: PolicyAgePoint[];
+  beneficiaryRelationsByState: BeneficiaryRelationsByState;
   coveragePremiums: CoveragePremiumPoint[];
   coveragePremiumsByState: Record<PortfolioState, CoveragePremiumPoint[]>;
 }
@@ -75,6 +83,29 @@ interface BillingRow extends BillingRecord, BillingHealthRow {
 const AnalyticsInputSchema = z.object({
   delinquencyDays: z.number().int().min(1).max(365).default(10),
 });
+
+const ApprovedReplacementSchema = z.array(z.object({
+  policyNumber: z.string().regex(/^\d{7,40}$/),
+  successorNumber: z.string().regex(/^\d{1,6}$/),
+  predecessorNumber: z.string().regex(/^\d{1,6}$/),
+})).max(200);
+
+function readApprovedPredecessors(raw: string | undefined) {
+  const approved = new Map<string, string>();
+  if (!raw) return approved;
+  try {
+    const rows = ApprovedReplacementSchema.safeParse(JSON.parse(raw));
+    if (!rows.success) return approved;
+    for (const { policyNumber, successorNumber, predecessorNumber } of rows.data) {
+      const successor = documentLineageId(policyNumber, successorNumber);
+      if (!successor || approved.has(successor)) return new Map<string, string>();
+      approved.set(successor, predecessorNumber);
+    }
+  } catch {
+    return new Map<string, string>();
+  }
+  return approved;
+}
 
 const PAGE_SIZE = 1_000;
 
@@ -386,9 +417,21 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
         financialHealth.thresholdDays,
         policyStatuses,
       ),
+      financialEvidence: buildFinancialReadModel(policies, emissions, dedupedBilling, {
+        asOf: referenceDate,
+        thresholdDays: financialHealth.thresholdDays,
+        policyStatuses,
+        approvedPredecessors: readApprovedPredecessors(process.env.ANALYTICS_APPROVED_REPLACEMENTS),
+      }),
       repasseByMonth,
       portfolioStatus: portfolio.status,
       policyAges: portfolio.policyAges,
+      beneficiaryRelationsByState: deriveBeneficiaryRelationsByState(
+        policies.map((policy) => ({
+          state: contractStateOf(policyStatuses.get(policy.numero_apolice)!),
+          proposta: recordFrom(policy.proposta),
+        })),
+      ),
       coveragePremiums: portfolio.coveragePremiums,
       coveragePremiumsByState: portfolio.coveragePremiumsByState,
     };

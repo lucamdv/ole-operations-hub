@@ -50,3 +50,17 @@ Previsão e inadimplência passaram a consumir a posição reconciliada em teste
 O caso confirmado e a conferência independente das datas estão no [relatório de reconciliação](grupos-multidocumento.md). A aplicação de totais reais depende de fonte com cobertura para os elos, identidade e competência de pagamento, posição efetiva da carteira e agenda de renovação. O LTV acrescenta a necessidade de identidade de cliente comprovada.
 
 A regressão final executou 398 verificações com PostgreSQL descartável, incluindo 53 verificações focadas nas regras e guardas. Typecheck, build e cinco smoke tests locais passaram. O lint geral registrou os 24 avisos preexistentes e zero erros. Os motores operacionais e os Repasses passaram nas guardas do baseline.
+
+## Consolidação e integração
+
+- O agregador autenticado do Analytics lê os textos reconhecidos nos endossos A e valida cada alvo de um C anterior compatível. A sucessora confirmada representa a obrigação vigente. G31 fica com duas cadeias. A evidência operacional complementar é lida somente no servidor. [Cadeias e limitações](grupos-multidocumento.md)
+- O painel Previsão e recebimentos mostra valores regulares e em risco por vencimento, a agenda esperada e a série de caixa confirmado. A primeira baixa comprovada define competência. O acumulado integral pode incluir quitação sem mês comprovado. A série temporal mostra cobertura e usa seu próprio recorte.
+- O Financeiro registra o saldo recuperável reconciliado da posição atual, com unidade USD e cobertura. As faixas documentais e os filtros existentes continuam disponíveis. Cálculos históricos de inadimplência ainda exigem posição efetiva em cada data.
+- Agenda e caixa têm dependências próprias. A agenda usa períodos observados, continuidade de cobertura, padrões da própria apólice e preço corroborado. Exceções preservam seu registro efetivo e ficam fora do aprendizado de vencimento. [Metodologia da previsão](metodologia-previsao.md) · [Exceções](excecoes-financeiras.md)
+- A expectativa é imutável no cálculo. A primeira gravação central prospectiva por fechamento ainda exige instalação em ambiente autorizado. A composição do prêmio contratual segue disponível e as demais perspectivas continuam rastreadas no contrato.
+
+Foram mantidas as guardas de Repasses e motores. A possível sobreposição dos Repasses permanece em [relatório separado](observacao-repasses.md).
+
+A revisão independente reproduziu cinco lacunas com fixtures sintéticas. O leitor agora exige correspondência do valor em USD também para parcelas abertas e confirma a parcela nas duas propostas antes de usar o vínculo documental como financeiro. Sucessora aberta com estado anterior desconhecido, alvos conflitantes em C e sinais explícitos de estorno ficam em revisão. Cada lacuna tem um teste específico.
+
+A regressão dessa consolidação passou em 452 verificações com PostgreSQL 17.5 descartável, sem falhas ou omissões. Typecheck, build cliente/SSR/Nitro/PWA e cinco smoke tests em loopback passaram. O lint manteve os 24 avisos preexistentes. Playwright usou dados sintéticos para verificar o painel Financeiro em desktop e mobile, a independência dos recortes e a região exportável. A auditoria de origem foi agregada e somente leitura. O teste de ponta a ponta com sessão autenticada e fonte de homologação segue pendente.

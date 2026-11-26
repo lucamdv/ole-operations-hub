@@ -34,6 +34,7 @@ import {
   defaultComparisonChart,
   findComparisonView,
   saveComparisonView,
+  snapshotComparisonScopes,
   type ComparisonChartState,
 } from "@/lib/analytics/comparison-views";
 import { formatRangeBadge, resolveRange } from "@/lib/analytics/date-filter";
@@ -82,6 +83,7 @@ function chartsFromSearch(value: string | undefined) {
 
 function ComparisonPage() {
   const search = Route.useSearch();
+  const { user } = Route.useRouteContext();
   const { targets } = useKpiTargets();
   const [charts, setCharts] = useState<ComparisonChartState[]>(() =>
     chartsFromSearch(search.charts),
@@ -155,7 +157,14 @@ function ComparisonPage() {
   };
 
   const handleSave = () => {
-    const saved = saveComparisonView(viewName, charts, savedViewId);
+    const readDraft =
+      !search.view && !savedViewId ? (key: string) => localStorage.getItem(key) : undefined;
+    const saved = saveComparisonView(
+      viewName,
+      snapshotComparisonScopes(charts, user.id, readDraft),
+      savedViewId,
+    );
+    setCharts(saved.charts);
     setSavedViewId(saved.id);
     setViewName(saved.name);
     setSaveOpen(false);
@@ -246,6 +255,7 @@ function ComparisonPage() {
           {charts.map((chart, index) => {
             const meta = ANALYTICS_CATALOG.find((item) => item.id === chart.id)!;
             const bounds = resolveRange(chart.range);
+            const showsPeriod = chart.id !== "beneficiaries";
             return (
               <div
                 key={chart.id}
@@ -291,18 +301,20 @@ function ComparisonPage() {
                     </button>
                   </div>
                   <div className="flex w-full flex-col gap-2 border-t border-border/60 pt-2 lg:flex-row lg:items-center lg:justify-between">
-                    <DateRangeFilter
-                      value={chart.range}
-                      onChange={(range) => {
-                        updateChart(index, { range });
-                        if (chart.id === "recurrence") {
-                          const nextBounds = resolveRange(range);
-                          setRecurrenceMonth(
-                            (nextBounds.to ?? nextBounds.from ?? fortalezaDateKey()).slice(0, 7),
-                          );
-                        }
-                      }}
-                    />
+                    {showsPeriod && (
+                      <DateRangeFilter
+                        value={chart.range}
+                        onChange={(range) => {
+                          updateChart(index, { range });
+                          if (chart.id === "recurrence") {
+                            const nextBounds = resolveRange(range);
+                            setRecurrenceMonth(
+                              (nextBounds.to ?? nextBounds.from ?? fortalezaDateKey()).slice(0, 7),
+                            );
+                          }
+                        }}
+                      />
+                    )}
                     <div className="flex min-w-44 items-center gap-2">
                       <span className="text-[9.5px] font-medium uppercase tracking-wider text-muted-foreground">
                         Zoom
@@ -342,9 +354,11 @@ function ComparisonPage() {
                     />
                   </div>
                 </div>
-                <div className="px-2 pb-1 pt-2 text-right font-mono text-[9px] text-muted-foreground">
-                  {formatRangeBadge(chart.range) ?? "todo o período"}
-                </div>
+                {showsPeriod && (
+                  <div className="px-2 pb-1 pt-2 text-right font-mono text-[9px] text-muted-foreground">
+                    {formatRangeBadge(chart.range) ?? "todo o período"}
+                  </div>
+                )}
               </div>
             );
           })}

@@ -140,9 +140,9 @@ test("RN-03 duas cadeias comprovadas no mesmo recorte documental mantêm duas ob
     ...row,
     payment: row.payment && { date: row.payment.date, usdCents: row.payment.usdCents },
   }));
-  const unproven = reconcileObligations(withoutPaymentIdentity, links);
-  assert.equal(unproven.obligations.length, 2);
-  assert.equal(receiptsInMonth(unproven, "2026-10").status, "unavailable");
+  const distinct = reconcileObligations(withoutPaymentIdentity, links);
+  assert.equal(distinct.obligations.length, 2);
+  assert.equal(receiptsInMonth(distinct, "2026-10").verifiedUsdCents, 20000);
 });
 
 test("RN-08 com transferência comprovada a baixa posterior mantém a competência original", () => {
@@ -230,7 +230,7 @@ test("a previsão e a inadimplência usam o vencimento e o saldo da sucessora ce
 });
 
 test("pagamento em revisão não vira saldo aberto e limita a cobertura da previsão", () => {
-  const disputed = transfer({}, { payment: { date: "2026-11-09", usdCents: 10000 } }, false);
+  const disputed = transfer({}, { payment: null }, false);
   const scoped = deriveReconciledCollection(disputed, {
     referenceDate: "2026-11-12",
     month: "2026-11",
@@ -241,6 +241,26 @@ test("pagamento em revisão não vira saldo aberto e limita a cobertura da previ
   assert.equal(scoped.forecast.status, "unavailable");
   assert.equal(scoped.coverageStatus, "unavailable");
   assert.deepEqual(scoped.aging.overdue, []);
+});
+
+test("uma disputa apenas no caixa não bloqueia previsão e saldo de obrigações abertas", () => {
+  const result = reconcileObligations(
+    [
+      paid("before", { disposition: "replaced", dueDate: "2026-10-21" }),
+      paid("after", { dueDate: "2026-10-21", payment: { date: "2026-11-08", usdCents: 10500 } }),
+      open("future", { dueDate: "2026-11-25" }),
+    ],
+    [{ from: "before", to: "after" }],
+  );
+  const scoped = deriveReconciledCollection(result, {
+    referenceDate: "2026-11-12",
+    month: "2026-11",
+    thresholdDays: 10,
+    policies: new Map([["policy", { status: "ABERTA", canPay: true, canRenew: true }]]),
+  });
+  assert.equal(receiptsInMonth(result, "2026-10").status, "unavailable");
+  assert.equal(scoped.forecast.regularUsdCents, 10000);
+  assert.equal(scoped.forecast.status, "complete");
 });
 
 test("agenda de renovação não prevalece sobre suspensão comprovada no fechamento", () => {
@@ -306,6 +326,10 @@ test("LTV em data de corte não usa quitação sem competência comprovada nem p
   assert.equal(ltv.verifiedUsdCents, 0);
   assert.equal(ltv.status, "unavailable");
   assert.equal(ltv.unallocatedPaymentCount, 1);
+  const lifetime = deriveRealizedLtv(result, new Map([["policy", "customer"]]));
+  assert.equal(lifetime.verifiedUsdCents, 20000);
+  assert.equal(lifetime.unallocatedPaymentCount, 1);
+  assert.equal(lifetime.status, "complete");
 });
 test("12 quitações divergentes em valor bloqueiam o caixa da cadeia", () => {
   const r = transfer({}, { payment: { date: "2026-10-10", usdCents: 10100 } });
@@ -475,10 +499,11 @@ test("30 motores operacionais e callbacks permanecem idênticos à base", () => 
   );
 });
 
-test("RN-08 data e valor não substituem evidência da quitação transferida", () => {
+test("RN-08 cadeia e quitações compatíveis dispensam identificador de transação", () => {
   for (const date of ["2026-10-10", "2026-11-05"]) {
     const withoutProof = transfer({}, { payment: { date, usdCents: 10000 } }, false);
-    assert.equal(withoutProof.issues[0].reason, "payment-conflict");
+    assert.equal(withoutProof.issues.length, 0);
+    assert.equal(receiptsInMonth(withoutProof, "2026-10").verifiedUsdCents, 10000);
   }
 });
 test("RN-07 a correção de parcela quitada mantém também o valor documental", () => {

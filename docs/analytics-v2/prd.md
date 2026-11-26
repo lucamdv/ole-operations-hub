@@ -20,6 +20,8 @@ Em uma análise histórica, a situação é a que vigorava na data de referênci
 - Preservar Repasses Excelsior em fontes, elegibilidade, regras, apresentação e resultados. O filtro DP-22 fica fora desse gráfico.
 - Validar os 30 cenários de caracterização e as regressões de RN-03 e RN-08. Separar cadeias distintas mesmo com dados documentais coincidentes. Preservar o valor e a competência original comprovada na transferência, sinalizar elos e competência indeterminados e reconciliar agregados e detalhes com cobertura explícita.
 - Validar a data de fechamento, preservar a expectativa inicial e separar perda de elegibilidade, saldo recuperável, histórico e realizado.
+- Diferenciar início de cobertura, emissão estimada, vencimento estimado, vencimento registrado e quitação. Exercitar mês curto, vigência proporcional, virada de ano, ano bissexto e renovação anual integral.
+- Conferir as duas perspectivas observáveis de beneficiários. A primeira deduplica a identidade dentro de cada apólice, e a segunda separa quantidade e participação sobre a carteira elegível. A perspectiva monetária exige Condições Gerais e Nota Técnica.
 - Encerrar o vínculo somente após a última apólice ativa. Separar as causas definitivas de churn e preservar coorte e histórico quando o cliente contratar outra apólice.
 
 ## Decisões revisadas

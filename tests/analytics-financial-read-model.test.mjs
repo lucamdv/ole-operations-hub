@@ -1,0 +1,295 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildFinancialReadModel } from "../src/lib/analytics/financial-read-model.ts";
+
+const policy = "123456789012345678901234000000";
+const principal = (cents = 100) => ({
+  pagamento: {
+    parcelas: [
+      {
+        numero_parcela: "1",
+        composicao_premio_parcela: [{ moeda_premio: "USD", valor_premio: cents }],
+      },
+    ],
+  },
+});
+const doc = (seq) => policy.slice(0, -6) + seq;
+const replacement = (seq, prior) => ({
+  numero_apolice: policy,
+  numero_endosso: seq,
+  proposta: {
+    endosso_A: {
+      data_emissao: "2026-11-05T10:00:00-03:00",
+      proposta_endosso_A: {
+        descricao_motivo_endosso: `Emite o endosso, substituindo o documento nº ${doc(prior)}.`,
+        proposta: principal(),
+      },
+    },
+  },
+});
+const cancellation = (seq, target) => ({
+  numero_apolice: policy,
+  numero_endosso: seq,
+  proposta: {
+    endosso_C: {
+      proposta_endosso_C: {
+        numero_endosso_cancelado: target,
+        tipo_cancelamento: "SUBSTITUICAO",
+      },
+    },
+  },
+});
+const billing = (seq, status, date, changes = {}) => ({
+  id: `billing-${seq}`,
+  numero_apolice: policy,
+  numero_endosso: seq,
+  numero_parcela: "1",
+  status_pagamento: status,
+  situacao_emissao: "Ativa",
+  data_quitacao: date,
+  data_vencimento: "2026-11-20",
+  valor_total: 100,
+  ...changes,
+});
+const options = {
+  asOf: "2026-11-26",
+  thresholdDays: 10,
+  policyStatuses: new Map([[policy, "PAGA"]]),
+};
+const policies = [{ numero_apolice: policy, proposta: principal() }];
+
+test("painel reconcilia transferências vindas dos payloads e retorna só agregados", () => {
+  const result = buildFinancialReadModel(
+    policies,
+    [cancellation("000001", "000000"), replacement("000002", "000000")],
+    [
+      billing("000000", "Total", "2026-10-10T13:00:00+00:00", { situacao_emissao: "Cancelada" }),
+      billing("000002", "Total", "2026-11-05T13:00:00+00:00"),
+    ],
+    options,
+  );
+  assert.deepEqual(result.receipts.days, [{ date: "2026-10-10", usdCents: 10000, payments: 1 }]);
+  assert.equal(result.source.verifiedLinks, 1);
+  assert.equal(JSON.stringify(result).includes(policy), false);
+  assert.equal(JSON.stringify(result).includes("billing-000000"), false);
+});
+
+test("painel deixa fora do caixa valor sem correspondência de moeda e parcela", () => {
+  const result = buildFinancialReadModel(
+    policies,
+    [],
+    [billing("000000", "Total", "2026-11-05T13:00:00+00:00", { valor_total: 123 })],
+    options,
+  );
+  assert.equal(result.receipts.status, "unavailable");
+  assert.deepEqual(result.receipts.days, []);
+  assert.equal(result.source.unresolvedBillingRows, 1);
+});
+
+test("sucessora comprovada sem linha antecessora mantém caixa acumulado sem forçar competência", () => {
+  const result = buildFinancialReadModel(
+    policies,
+    [cancellation("000001", "000000"), replacement("000002", "000000")],
+    [billing("000002", "Total", "2026-11-05T13:00:00+00:00")],
+    options,
+  );
+  assert.deepEqual(result.receipts.days, []);
+  assert.equal(result.receipts.unallocated, 1);
+  assert.equal(result.receipts.accumulatedUsdCents, 10000);
+});
+
+test("saldo aberto exige correspondência do valor total com a parcela em USD", () => {
+  const result = buildFinancialReadModel(
+    policies,
+    [],
+    [billing("000000", "Aberta", null, { valor_total: 550 })],
+    options,
+  );
+  assert.equal(result.aging.recoverableUsdCents, 0);
+  assert.equal(result.aging.status, "unavailable");
+  assert.equal(result.source.unresolvedBillingRows, 1);
+});
+
+test("sucessora aberta exige evidência do estado de pagamento da antecessora", () => {
+  const result = buildFinancialReadModel(
+    policies,
+    [cancellation("000001", "000000"), replacement("000002", "000000")],
+    [billing("000002", "Aberta", null)],
+    options,
+  );
+  assert.equal(result.aging.status, "unavailable");
+  assert.equal(result.forecast.months[0].regularUsdCents, 0);
+  assert.equal(result.source.unresolvedBillingRows, 1);
+});
+
+test("duas propostas multiparcelas não ligam parcelas distintas de uma amostra incompleta", () => {
+  const multi = principal();
+  multi.pagamento.parcelas.push({ ...multi.pagamento.parcelas[0], numero_parcela: "2" });
+  const successor = replacement("000002", "000000");
+  successor.proposta.endosso_A.proposta_endosso_A.proposta = multi;
+  const result = buildFinancialReadModel(
+    [{ numero_apolice: policy, proposta: multi }],
+    [cancellation("000001", "000000"), successor],
+    [
+      billing("000000", "Total", "2026-10-10T13:00:00Z", { situacao_emissao: "Cancelada" }),
+      billing("000002", "Total", "2026-11-05T13:00:00Z", { numero_parcela: "2" }),
+    ],
+    options,
+  );
+  assert.equal(result.receipts.status, "unavailable");
+  assert.equal(result.source.unresolvedBillingRows, 2);
+});
+
+test("cancelamento com alvos incompatíveis registra pendência financeira", () => {
+  const conflicting = cancellation("000002", "000000");
+  const wrapper = conflicting.proposta.endosso_C.proposta_endosso_C;
+  wrapper.tipo_cancelamento = "ENCERRAMENTO";
+  wrapper.descricao_motivo_endosso = `Cancela os efeitos do documento nº ${doc("000001")}.`;
+  const result = buildFinancialReadModel(
+    policies,
+    [conflicting],
+    [billing("000000", "Aberta", null)],
+    options,
+  );
+  assert.equal(result.aging.status, "unavailable");
+  assert.equal(result.source.unresolvedBillingRows, 1);
+});
+
+test("estado de estorno exige revisão mesmo com prefixo de quitação total", () => {
+  const result = buildFinancialReadModel(
+    policies,
+    [],
+    [billing("000000", "Total estornado", "2026-11-05T13:00:00Z")],
+    options,
+  );
+  assert.equal(result.receipts.status, "unavailable");
+  assert.equal(result.receipts.accumulatedUsdCents, 0);
+  assert.equal(result.source.unresolvedBillingRows, 1);
+});
+
+test("confirmação documental privada conserva as duas cadeias na forma de G31", () => {
+  const confirmed = replacement("000005", "000001");
+  confirmed.proposta.endosso_A.proposta_endosso_A.descricao_motivo_endosso =
+    "Emissão de endosso A.";
+  const result = buildFinancialReadModel(
+    policies,
+    [
+      {
+        numero_apolice: policy,
+        numero_endosso: "000001",
+        proposta: {
+          endosso_A: { proposta_endosso_A: { proposta: principal() } },
+        },
+      },
+      cancellation("000002", "000000"),
+      replacement("000003", "000000"),
+      cancellation("000004", "000001"),
+      confirmed,
+    ],
+    [
+      billing("000000", "Aberta", null, { situacao_emissao: "Cancelada" }),
+      billing("000001", "Aberta", null, { situacao_emissao: "Cancelada" }),
+      billing("000003", "Total", "2026-11-05T13:00:00+00:00"),
+      billing("000005", "Total", "2026-11-06T13:00:00+00:00"),
+    ],
+    { ...options, approvedPredecessors: new Map([[`${policy.slice(0, -6)}:000005`, "000001"]]) },
+  );
+  assert.equal(result.source.verifiedLinks, 2);
+  assert.equal(result.receipts.accumulatedUsdCents, 20000);
+});
+
+test("agenda e estimativa do prêmio avançam com evidência contratual mesmo com valor histórico em disputa", () => {
+  const invoice = (seq, start, end) => ({
+    numero_apolice: policy,
+    numero_endosso: seq,
+    proposta: {
+      endosso_A: {
+        data_emissao: `${start}T10:00:00-03:00`,
+        proposta_endosso_A: {
+          descricao_motivo_endosso: `Fatura mensal referente ao período de [${start}] até [${end}].`,
+          proposta: principal(),
+        },
+      },
+    },
+  });
+  const result = buildFinancialReadModel(
+    policies,
+    [invoice("000001", "2026-10-24", "2026-11-24"), invoice("000002", "2026-11-24", "2026-12-24")],
+    [
+      billing("000001", "Total", "2026-10-25T13:00:00+00:00", {
+        valor_total: 123,
+        data_vencimento: "2026-10-24",
+      }),
+      billing("000002", "Total", "2026-11-25T13:00:00+00:00", {
+        valor_total: 123,
+        data_vencimento: "2026-11-24",
+      }),
+    ],
+    options,
+  );
+  assert.equal(result.receipts.status, "unavailable");
+  assert.equal(result.forecast.agenda[0].month, "2026-12");
+  assert.equal(result.forecast.months[1].estimatedUsdCents, 10000);
+});
+
+test("previsão usa obrigação existente e exclui saldo suspenso sem apagá-lo", () => {
+  const other = "223456789012345678901234000000";
+  const result = buildFinancialReadModel(
+    [...policies, { numero_apolice: other, proposta: principal() }],
+    [],
+    [
+      billing("000000", "Aberta", null, { data_vencimento: "2026-12-10" }),
+      billing("000000", "Aberta", null, {
+        id: "other",
+        numero_apolice: other,
+        data_vencimento: "2026-11-01",
+      }),
+    ],
+    {
+      ...options,
+      policyStatuses: new Map([
+        [policy, "ABERTA"],
+        [other, "SUSPENSA"],
+      ]),
+    },
+  );
+  assert.equal(
+    result.forecast.months.find(({ month }) => month === "2026-12").regularUsdCents,
+    10000,
+  );
+  assert.equal(result.aging.nonRecoverableCount, 1);
+  assert.equal(result.aging.recoverableUsdCents, 0);
+});
+
+test("a próxima renovação anual elegível mantém o valor integral mesmo fora da janela trimestral", () => {
+  const invoice = (seq, start, end) => ({
+    numero_apolice: policy,
+    numero_endosso: seq,
+    proposta: {
+      endosso_A: {
+        data_emissao: `${start}T10:00:00-03:00`,
+        proposta_endosso_A: {
+          descricao_motivo_endosso: `Fatura anual referente ao período de [${start}] até [${end}].`,
+          proposta: principal(),
+        },
+      },
+    },
+  });
+  const result = buildFinancialReadModel(
+    policies,
+    [invoice("000001", "2025-08-01", "2026-08-01"), invoice("000002", "2026-08-01", "2027-08-01")],
+    [
+      billing("000001", "Total", "2025-08-01T13:00:00Z", { data_vencimento: "2025-08-01" }),
+      billing("000002", "Total", "2026-08-01T13:00:00Z", { data_vencimento: "2026-08-01" }),
+    ],
+    options,
+  );
+  assert.equal(
+    result.forecast.months.find(({ month }) => month === "2027-08")?.estimatedUsdCents,
+    10000,
+  );
+  assert.equal(
+    result.forecast.months.find(({ month }) => month === "2026-12").estimatedUsdCents,
+    0,
+  );
+});

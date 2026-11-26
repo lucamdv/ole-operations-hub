@@ -97,4 +97,21 @@ select coalesce(situacao,'Total') as situacao,count(*) as apolices,
  count(*) filter(where participacao) as participacao,count(*) filter(where uf) as uf,
  count(*) filter(where municipio) as municipio,count(*) filter(where nascimento) as nascimento,
  count(*) filter(where vigencia) as vigencia,count(*) filter(where identificador) as identificador
-from classified group by grouping sets ((situacao),()) order by situacao
+from classified group by grouping sets ((situacao),()) order by situacao;
+
+-- Cobertura e repetição do identificador candidato. A saída contém apenas contagens.
+with insured as (
+  select p.numero_apolice, nullif(btrim(s->>'id_pessoa_origem'), '') as origin
+  from public.policies p
+  cross join lateral jsonb_path_query(
+    p.proposta::jsonb, '$.partes[*] ? (@.papel_parte == "SEGURADO")'
+  ) s
+), by_person as (
+  select origin, count(distinct numero_apolice) as policies
+  from insured where origin is not null group by origin
+)
+select (select count(distinct numero_apolice) from public.policies) as policies,
+  (select count(distinct numero_apolice) from insured where origin is not null) as with_origin,
+  count(*) as distinct_origins,
+  count(*) filter (where policies > 1) as origins_in_multiple_policies
+from by_person;

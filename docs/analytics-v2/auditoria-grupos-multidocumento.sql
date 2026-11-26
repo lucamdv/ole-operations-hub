@@ -107,12 +107,16 @@ with cancellations as (
   having count(distinct seq) > 1
 ), successor_lags as (
   -- Documentos sobreviventes no recorte. A proximidade não prova o elo de pagamento.
-  select date_key, extract(epoch from (j.data_quitacao - stamp::timestamptz)) / 60 as minutes
+  select date_key, extract(epoch from (j.data_quitacao - case
+    when stamp ~* '[T ][0-9]{2}:[0-9]{2}.*(Z|[+-][0-9]{2}(:?[0-9]{2})?)$' then stamp::timestamptz
+    else stamp::timestamp at time zone 'America/Fortaleza'
+  end)) / 60 as minutes
   from grouped g
   join joined j using (numero_apolice, parcela, data_vencimento)
   join public.endorsements e on e.numero_apolice = j.numero_apolice
     and right(lpad(e.numero_endosso, 6, '0'), 6) = j.seq
   cross join lateral (values
+    ('data_emissao_endosso', e.proposta::jsonb #>> '{endosso_A,data_emissao}'),
     ('registro_origem', e.proposta::jsonb #>> '{endosso_A,proposta_endosso_A,proposta,datas,registro_origem}'),
     ('assinatura', e.proposta::jsonb #>> '{endosso_A,proposta_endosso_A,proposta,datas,assinatura}'),
     ('ingestao_endosso', e.created_at::text)

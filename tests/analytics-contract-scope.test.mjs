@@ -12,6 +12,10 @@ import { derivePortfolioAnalytics } from "../src/lib/analytics/dashboard-core.ts
 import { ANALYTICS_MODULES, ANALYTICS_TABS } from "../src/lib/analytics/module-config.ts";
 import { parseAnalyticsPeriods, panelRange } from "../src/lib/analytics/period-preferences.ts";
 import { countChartLayout } from "../src/lib/analytics/chart-presentation.ts";
+import {
+  defaultComparisonChart,
+  snapshotComparisonScopes,
+} from "../src/lib/analytics/comparison-views.ts";
 
 test("DP-22 preserva a seleção vazia e normaliza as oito combinações", () => {
   assert.deepEqual(resolveContractStates("portfolioStatus"), CONTRACT_STATES);
@@ -86,6 +90,38 @@ test("a configuração central distingue posição, janela de eventos e período
   assert.equal(ANALYTICS_MODULES.recurrence.period, "auditMonth");
   assert.equal(ANALYTICS_MODULES.repasse.contract, null);
   assert.equal(ANALYTICS_MODULES.repasse.period, "settlement");
+});
+
+test("DP-22 salva o escopo efetivo na comparação e conserva seleção explícita vazia", () => {
+  const user = "operadora-sintetica";
+  const states = new Map([
+    [contractScopeStorageKey(user, "beneficiaries", "comparison-draft"), '["SUSPENSA"]'],
+    [contractScopeStorageKey(user, "ageDistribution", "comparison-draft"), '["SUSPENSA"]'],
+    [contractScopeStorageKey(user, "portfolioStatus"), "[]"],
+  ]);
+  const charts = [
+    defaultComparisonChart("beneficiaries"),
+    { ...defaultComparisonChart("ageDistribution"), contractStates: [] },
+    defaultComparisonChart("portfolioStatus"),
+    defaultComparisonChart("repasse"),
+  ];
+  const saved = snapshotComparisonScopes(charts, user, (key) => states.get(key) ?? null);
+
+  assert.deepEqual(saved.map((chart) => chart.contractStates), [
+    ["SUSPENSA"],
+    [],
+    CONTRACT_STATES,
+    undefined,
+  ]);
+  assert.equal(saved[3], charts[3]);
+  assert.equal(charts[0].contractStates, undefined);
+  assert.deepEqual(snapshotComparisonScopes(charts, user)[0].contractStates, ["ATIVA"]);
+  assert.deepEqual(
+    snapshotComparisonScopes(charts, user, () => {
+      throw new Error("Armazenamento indisponível");
+    })[0].contractStates,
+    ["ATIVA"],
+  );
 });
 
 test("preferências distinguem período herdado, período próprio e todo o período explícito", () => {

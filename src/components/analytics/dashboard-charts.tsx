@@ -15,7 +15,9 @@ import {
   YAxis,
 } from "recharts";
 import { ResponsiveContainer } from "@/components/charts/in-view-container";
+import { BeneficiaryRelationsPanel } from "@/components/analytics/beneficiary-relations-panel";
 import { ContractScopeFilter } from "@/components/analytics/contract-scope-filter";
+import { FinancialEvidencePanel } from "@/components/analytics/financial-evidence-panel";
 import type { PanelPeriodControl } from "@/components/analytics/contextual-filters";
 import { useContractScope, type ContractScopeProps } from "@/hooks/use-contract-scope";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -85,6 +87,13 @@ const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "category
     thumbnail: [21, 48, 76, 62, 29],
   },
   {
+    id: "beneficiaries",
+    title: "Relações de beneficiários",
+    description: "Beneficiários e apólices por parentesco na carteira atual.",
+    chartType: "Barras",
+    thumbnail: [84, 61, 46, 28, 19],
+  },
+  {
     id: "coveragePremium",
     title: "Prêmio gerado por cobertura",
     description: "Participação de cada cobertura no prêmio da carteira atual.",
@@ -118,6 +127,13 @@ const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "category
     description: "Parcelas por documento em aberto, por dias após o vencimento.",
     chartType: "Barras",
     thumbnail: [84, 55, 38, 20],
+  },
+  {
+    id: "cashForecast",
+    title: "Previsão e recebimentos",
+    description: "Agenda esperada, valores em aberto e caixa confirmado em USD.",
+    chartType: "Barras",
+    thumbnail: [46, 58, 76, 54],
   },
 ] as const;
 
@@ -246,6 +262,7 @@ function DocumentaryCollectionChart({
   const max = Math.max(...rows.map(({ count }) => count));
   const total = aging ? summary.stages.late + summary.stages.delinquent : summary.total;
   const openCount = aging ? total : total - summary.stages.settled;
+  const reconciled = aging && !bounds.from && !bounds.to ? aggregates.financialEvidence?.aging : undefined;
   const nonPayable = aging ? summary.nonPayableOverdue : summary.nonPayableOpen;
   const dateLabel = (day: string) => day.split("-").reverse().join("/");
   const { from, to } = bounds;
@@ -297,6 +314,15 @@ function DocumentaryCollectionChart({
         <p className="mt-2 text-xs text-muted-foreground">
           De {formatInt(openCount)} em aberto, {formatInt(nonPayable)} sem possibilidade de pagamento
           pela situação atual da apólice. A elegibilidade das demais depende de reconciliação.
+        </p>
+      )}
+      {reconciled && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Saldo vencido recuperável conciliado ·{" "}
+          {reconciled.status === "unavailable"
+            ? "indisponível"
+            : formatUSD(reconciled.recoverableUsdCents / 100, { maximumFractionDigits: 2 })}
+          {reconciled.status === "partial" ? " · cobertura parcial" : ""}
         </p>
       )}
     </AnalyticsCard>
@@ -1270,6 +1296,25 @@ export function IssuancesChart({
   );
 }
 
+function BeneficiaryRelationsChart({
+  aggregates,
+  ...selection
+}: { aggregates: AnalyticsAggregates } & ContractScopeProps) {
+  const scope = useContractScope("beneficiaries", selection);
+  return (
+    <AnalyticsCard
+      title="Relações de beneficiários"
+      actions={<ContractScopeFilter {...scope} />}
+    >
+      <BeneficiaryRelationsPanel
+        aggregates={aggregates.beneficiaryRelationsByState}
+        referenceDate={aggregates.financialHealth.referenceDate}
+        states={scope.states}
+      />
+    </AnalyticsCard>
+  );
+}
+
 export function RepasseChart({
   aggregates,
   bounds,
@@ -1510,6 +1555,8 @@ export function AnalyticsChartView({
       return <PortfolioStatusPanel aggregates={aggregates} {...contractScope} />;
     case "ageDistribution":
       return <PolicyAgeHistogram aggregates={aggregates} {...contractScope} />;
+    case "beneficiaries":
+      return <BeneficiaryRelationsChart aggregates={aggregates} {...contractScope} />;
     case "coveragePremium":
       return (
         <CoveragePremiumChart
@@ -1524,6 +1571,14 @@ export function AnalyticsChartView({
     case "collection":
     case "collectionAging":
       return <DocumentaryCollectionChart id={id} aggregates={aggregates} bounds={bounds} />;
+    case "cashForecast":
+      return (
+        <AnalyticsCard title="Previsão e recebimentos" subtitle="Valores em USD.">
+          {aggregates.financialEvidence
+            ? <FinancialEvidencePanel data={aggregates.financialEvidence} bounds={bounds} />
+            : <EmptyChart text="Conciliação ainda indisponível." />}
+        </AnalyticsCard>
+      );
     case "repasse":
       return <RepasseChart aggregates={aggregates} bounds={bounds} />;
     case "recurrence":

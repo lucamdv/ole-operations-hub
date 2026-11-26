@@ -4,9 +4,9 @@
 
 | # | Módulo | Contrato DP-22 | Estado nesta revisão |
 | --- | --- | --- | --- |
-| 1 | Previsão de Recebimentos | Elegibilidade no fechamento, obrigações e risco próprios. | Núcleo usa sucessoras reconciliadas e agenda elegível. Cobertura de elos, caixa, agenda e fotografia produtiva pendente. |
+| 1 | Previsão de Recebimentos | Elegibilidade no fechamento, obrigações e risco próprios. | Painel integrado à origem existente, com agenda estimada, caixa e cobertura. Persistência central da expectativa inicial pendente. |
 | 2 | Funil de Cobrança | Universo de obrigações e situação financeira. | Posição atual documental sinaliza parcelas sem possibilidade de pagamento. Contratos, USD, filtros de situação de cobrança e cobertura pendentes. |
-| 3 | Inadimplência por Faixa de Atraso | Universo de obrigações vencidas, situação contratual somente como segmento válido. | Faixas documentais e contagem de bloqueio de pagamento. Valor recuperável e referência histórica pendentes. |
+| 3 | Inadimplência por Faixa de Atraso | Universo de obrigações vencidas, situação contratual somente como segmento válido. | Faixas documentais, bloqueio de pagamento e saldo vencido conciliado da posição atual. |
 | 4 | Evolução da Inadimplência | Base efetiva na data, preservar denominador contratual da taxa. | Cálculo por posição reconciliada testado. Série depende de posições efetivas históricas. |
 | 5 | Repasses Excelsior | Componente e elegibilidade protegidos. | Período externo no Financeiro. |
 | 6 | Composição do Prêmio | Ativas no contratado atual, perspectivas emitida e recebida têm elegibilidade própria. | Parcial, posição atual com filtro |
@@ -18,7 +18,7 @@
 | 12 | Distribuição Etária | Ativas no perfil atual. | Parcial, visão por apólice. Identidade entre contratos em validação. |
 | 13 | Distribuição de Profissões | Ativas no perfil atual, deduplicar após elegibilidade. | Parcial, cobertura auditada |
 | 14 | Inteligência Geográfica | Ativas na exposição atual, privacidade em todos os níveis e combinações. | Parcial, cobertura territorial auditada |
-| 15 | Relações de Beneficiários | Ativas na carteira atual, denominador próprio por perspectiva. | Fontes e participações auditadas. Identidade entre apólices, tipos de limite e implantação pendentes. |
+| 15 | Relações de Beneficiários | Ativas na carteira atual, denominador próprio por perspectiva. | Beneficiários e apólices por parentesco integrados. Capital por parentesco aguarda metodologia. [Sprint 3](sprint-03.md) |
 | 16 | Cohorts | Aquisição e permanência efetiva no histórico. | Em investigação |
 | 17 | Volume de Emissões | Eventos elegíveis no período. | Legado |
 | 18 | Reincidência de Erros | Governança e universo de ocorrências. | Legado |
