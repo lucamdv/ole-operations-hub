@@ -4,13 +4,13 @@
 
 | # | Módulo | Contrato DP-22 | Estado nesta revisão |
 | --- | --- | --- | --- |
-| 1 | Previsão de Recebimentos | Elegibilidade no fechamento, obrigações e risco próprios. | Regras verificadas em fixtures. Elo, caixa, agenda e fotografia contemporânea pendentes. |
+| 1 | Previsão de Recebimentos | Elegibilidade no fechamento, obrigações e risco próprios. | Núcleo usa sucessoras reconciliadas e agenda elegível. Cobertura de elos, caixa, agenda e fotografia produtiva pendente. |
 | 2 | Funil de Cobrança | Universo de obrigações e situação financeira. | Posição atual documental sinaliza parcelas sem possibilidade de pagamento. Contratos, USD, filtros de situação de cobrança e cobertura pendentes. |
 | 3 | Inadimplência por Faixa de Atraso | Universo de obrigações vencidas, situação contratual somente como segmento válido. | Faixas documentais e contagem de bloqueio de pagamento. Valor recuperável e referência histórica pendentes. |
-| 4 | Evolução da Inadimplência | Base efetiva na data, preservar denominador contratual da taxa. | Não iniciado |
+| 4 | Evolução da Inadimplência | Base efetiva na data, preservar denominador contratual da taxa. | Cálculo por posição reconciliada testado. Série depende de posições efetivas históricas. |
 | 5 | Repasses Excelsior | Componente e elegibilidade protegidos. | Período externo no Financeiro. |
 | 6 | Composição do Prêmio | Ativas no contratado atual, perspectivas emitida e recebida têm elegibilidade própria. | Parcial, posição atual com filtro |
-| 7 | LTV | Histórico completo do cliente elegível. | Em investigação |
+| 7 | LTV | Histórico completo do cliente elegível. | Realizado por cliente e corte testado. Competência, fonte monetária e vínculo de cliente precisam de cobertura produtiva. |
 | 8 | CAC | Aquisição no período e clientes distintos. | Em investigação |
 | 9 | Evolução da Carteira Ativa | Base e transições efetivas em cada fechamento. | Em investigação |
 | 10 | Situação das Apólices | Três situações no padrão da posição atual, qualquer combinação disponível. | Filtro e restauração na Carteira. |
@@ -54,4 +54,4 @@
 
 ## Regras complementares
 
-As [13 regras operacionais](regras-operacionais.md) mantêm 22 decisões, 20 módulos e as Sprints 0 a 9. Os 30 casos de aceite estão identificados pelo número do cenário nos testes de regras operacionais. Os cálculos de domínio usam fixtures e o relatório multidocumento usa agregados somente leitura.
+As [13 regras operacionais](regras-operacionais.md) mantêm 22 decisões, 20 módulos e as Sprints 0 a 9. RN-03 distingue cadeias comprovadas. RN-08 preserva valor e competência original quando o pagamento é comprovado, mesmo com nova baixa na sucessora. Os testes cobrem cadeias independentes, transferência comprovada, competência ausente, identidade ambígua, efeitos na previsão e LTV. Os cálculos de domínio usam fixtures e o relatório multidocumento usa agregados somente leitura.

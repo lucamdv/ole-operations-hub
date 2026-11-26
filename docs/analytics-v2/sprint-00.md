@@ -2,7 +2,7 @@
 
 A revisão posterior qualificou a chave de cobrança por documento e distinguiu substituições não reconciliadas. Registrou também a matriz atual de papéis e a evidência de produção e homologação disponível. [Identidades](identidade-obrigacoes.md) · [Permissões](permissoes.md) · [Ambientes](ambientes.md)
 
-A auditoria complementar das RN-01 a RN-13 juntou as parcelas aos payloads e aos endossos C. Distinguiu divergências entre situação da cobrança e cancelamento documental de uma colisão sem causa confirmada. Os identificadores de origem e auxiliar foram localizados e testados quanto a repetição. As datas civis de quitação conflitantes permanecem pendentes. [Relatório de reconciliação](grupos-multidocumento.md)
+A auditoria complementar das RN-01 a RN-13 juntou as parcelas aos payloads e aos endossos C. O esclarecimento posterior de G31 confirmou duas cadeias distintas. Os identificadores de origem e auxiliar foram testados quanto a repetição. Pela RN-08 revisada, a data de baixa da sucessora pode ser diferente e a competência original exige evidência própria. [Relatório de reconciliação](grupos-multidocumento.md)
 
 Baseline do repositório e do domínio oficial no commit `652bae8f87a23a0ceb8697374c2d9854b8b9e5d9`. Trabalho local na branch `feat/analytics-v2`.
 

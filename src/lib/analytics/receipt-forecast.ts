@@ -112,7 +112,9 @@ export function captureReceiptForecast(
   } as const);
 }
 
-type Forecast = ReturnType<typeof captureReceiptForecast>;
+type Forecast = Omit<ReturnType<typeof captureReceiptForecast>, "status"> & {
+  readonly status: "complete" | "partial" | "unavailable";
+};
 
 export function compareReceiptForecasts(initial: Forecast, updated: Forecast) {
   if (initial.month !== updated.month || initial.asOf > updated.asOf)

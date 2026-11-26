@@ -8,13 +8,16 @@ export interface DocumentaryInstallment {
   disposition: "current" | "replaced" | "terminated" | "unknown";
   dueDate: string;
   amountUsdCents: number;
-  payment: { date: string; usdCents: number } | null;
+  /** Data registrada no documento e identidade da quitação comprovada na fonte. */
+  payment: { date: string | null; usdCents: number; identity?: string } | null;
   hasReversal?: boolean;
 }
 
 export interface VerifiedReplacement {
   from: string;
   to: string;
+  /** Evidência independente de que o elo também transferiu a mesma quitação. */
+  paymentTransfer?: true;
 }
 
 type IssueReason =
@@ -33,11 +36,12 @@ interface ReconciliationIssue {
 
 interface ReconciledPayment {
   evidenceId: string;
-  date: string;
+  date: string | null;
   usdCents: number;
+  identity?: string;
 }
 
-interface Obligation {
+export interface Obligation {
   id: string;
   policyId: string;
   documentaryIds: string[];
@@ -46,6 +50,7 @@ interface Obligation {
   amountUsdCents: number;
   terminated: boolean;
   payment: ReconciledPayment | null;
+  paymentStatus: "open" | "settled" | "indeterminate";
 }
 
 export interface Reconciliation {
@@ -68,7 +73,10 @@ function validDocument(row: DocumentaryInstallment) {
     /[1-9]/.test(row.installmentNumber) &&
     isCivilDate(row.dueDate) &&
     validAmount(row.amountUsdCents) &&
-    (!row.payment || (isCivilDate(row.payment.date) && validAmount(row.payment.usdCents)))
+    (!row.payment ||
+      ((row.payment.date === null || isCivilDate(row.payment.date)) &&
+        validAmount(row.payment.usdCents) &&
+        (row.payment.identity === undefined || row.payment.identity.trim().length > 0)))
   );
 }
 
@@ -102,7 +110,8 @@ export function reconcileObligations(
 
   const next = new Map<string, string>();
   const previous = new Map<string, string>();
-  for (const { from, to } of links) {
+  const transfers = new Set<string>();
+  for (const { from, to, paymentTransfer } of links) {
     const oldRow = byId.get(from);
     const newRow = byId.get(to);
     const conflict =
@@ -125,10 +134,12 @@ export function reconcileObligations(
     }
     next.set(from, to);
     previous.set(to, from);
+    if (paymentTransfer) transfers.add(to);
   }
 
   const rootsByRecord = new Map<string, string>();
   const chains = new Map<DocumentaryInstallment, DocumentaryInstallment[]>();
+  const verifiedRoots = new Set<string>();
   for (const root of byId.values()) {
     if (previous.has(root.id)) continue;
     const chain: DocumentaryInstallment[] = [];
@@ -140,11 +151,16 @@ export function reconcileObligations(
       row = successor === undefined ? undefined : byId.get(successor);
     }
     chains.set(root, chain);
+    if (chain.length > 1) verifiedRoots.add(root.id);
   }
 
+  const overlappingPaidRoots: Set<string>[] = [];
   for (const group of bySlot.values()) {
     const current = group.filter((row) => row.disposition === "current");
-    if (current.length > 1) {
+    if (
+      current.length > 1 &&
+      current.some((row) => !verifiedRoots.has(rootsByRecord.get(row.id) ?? row.id))
+    ) {
       for (const row of current) if (!flags.has(row.id)) flags.set(row.id, "duplicate-current");
     }
     const unlinkedPaid = group.some(
@@ -157,10 +173,7 @@ export function reconcileObligations(
     }
     const paymentEvidence = group.filter((row) => row.payment);
     const paidChains = new Set(paymentEvidence.map((row) => rootsByRecord.get(row.id) ?? row.id));
-    if (paidChains.size > 1) {
-      for (const row of paymentEvidence)
-        if (!flags.has(row.id)) flags.set(row.id, "ambiguous-payment");
-    }
+    if (paidChains.size > 1) overlappingPaidRoots.push(paidChains);
   }
 
   for (const [root, chain] of chains) {
@@ -168,23 +181,42 @@ export function reconcileObligations(
     const documentaryIds = chain.map((record) => record.id);
     let reason = documentaryIds.map((id) => flags.get(id)).find((flag) => flag !== undefined);
     if (terminal.disposition === "replaced") reason ??= "unlinked-replacement";
-    if (chain.some((record) => record.hasReversal)) reason ??= "reversal-evidence";
     let payment: ReconciledPayment | null = null;
+    let paymentReason: IssueReason | undefined = chain.some((record) => record.hasReversal)
+      ? "reversal-evidence"
+      : undefined;
     for (const evidence of chain) {
-      if (
-        payment &&
-        (evidence.amountUsdCents !== payment.usdCents ||
-          evidence.payment?.date !== payment.date ||
-          evidence.payment.usdCents !== payment.usdCents)
-      ) {
-        reason ??= "payment-conflict";
+      const observed = evidence.payment;
+      const identity = observed?.identity?.trim();
+      if (payment) {
+        const sameIdentity = identity !== undefined && payment.identity === identity;
+        const identityConflict = identity && payment.identity && !sameIdentity;
+        if (
+          !observed ||
+          evidence.amountUsdCents !== payment.usdCents ||
+          observed.usdCents !== payment.usdCents ||
+          identityConflict ||
+          (!sameIdentity && !transfers.has(evidence.id))
+        ) {
+          paymentReason ??= "payment-conflict";
+        }
+        if (!payment.identity && identity) payment.identity = identity;
+      } else if (observed) {
+        payment = {
+          evidenceId: evidence.id,
+          date: transfers.has(evidence.id) ? null : observed.date,
+          usdCents: observed.usdCents,
+          identity,
+        };
+      } else if (transfers.has(evidence.id)) {
+        paymentReason ??= "payment-conflict";
       }
-      if (evidence.payment && !payment) payment = { evidenceId: evidence.id, ...evidence.payment };
     }
     if (reason) {
       issues.push({ documentaryIds, reason });
       continue;
     }
+    if (paymentReason) issues.push({ documentaryIds, reason: paymentReason });
     obligations.push({
       id: root.id,
       policyId: root.policyId,
@@ -193,8 +225,37 @@ export function reconcileObligations(
       dueDate: terminal.dueDate,
       amountUsdCents: terminal.amountUsdCents,
       terminated: terminal.disposition === "terminated",
-      payment,
+      payment: paymentReason ? null : payment,
+      paymentStatus: paymentReason ? "indeterminate" : payment ? "settled" : "open",
     });
+  }
+
+  const obligationsById = new Map(obligations.map((obligation) => [obligation.id, obligation]));
+  const ambiguous = new Set<string>();
+  const paymentOwners = new Map<string, string>();
+  for (const record of records) {
+    const identity = record.payment?.identity?.trim();
+    if (!identity) continue;
+    const root = rootsByRecord.get(record.id) ?? record.id;
+    const previousOwner = paymentOwners.get(identity);
+    if (previousOwner !== undefined && previousOwner !== root) {
+      ambiguous.add(previousOwner);
+      ambiguous.add(root);
+    }
+    paymentOwners.set(identity, root);
+  }
+  for (const roots of overlappingPaidRoots) {
+    const identities = new Set([...roots].map((id) => obligationsById.get(id)?.payment?.identity));
+    if (identities.has(undefined) || identities.size !== roots.size) {
+      for (const id of roots) ambiguous.add(id);
+    }
+  }
+  for (const id of ambiguous) {
+    const obligation = obligationsById.get(id);
+    if (!obligation || obligation.paymentStatus === "indeterminate") continue;
+    obligation.payment = null;
+    obligation.paymentStatus = "indeterminate";
+    issues.push({ documentaryIds: obligation.documentaryIds, reason: "ambiguous-payment" });
   }
   for (const id of byId.keys()) {
     if (!rootsByRecord.has(id))
@@ -205,16 +266,25 @@ export function reconcileObligations(
 
 export function receiptsInMonth(result: Reconciliation, month: string) {
   const receipts = result.obligations.flatMap(({ id, payment }) =>
-    payment?.date.slice(0, 7) === month ? [{ obligationId: id, ...payment }] : [],
+    payment?.date?.slice(0, 7) === month ? [{ obligationId: id, ...payment }] : [],
   );
+  const unallocatedPaymentCount = result.obligations.filter(
+    ({ payment }) => payment?.date === null,
+  ).length;
+  const hasGaps = result.issues.length > 0 || unallocatedPaymentCount > 0;
   return {
     receipts,
     verifiedUsdCents: receipts.reduce((sum, row) => sum + row.usdCents, 0),
-    status:
-      result.issues.length === 0 ? "complete" : receipts.length > 0 ? "partial" : "unavailable",
+    status: !hasGaps ? "complete" : receipts.length > 0 ? "partial" : "unavailable",
+    unallocatedPaymentCount,
     documentaryCount: result.documentaryCount,
     unresolvedDocumentaryCount:
       result.documentaryCount -
-      result.obligations.reduce((sum, obligation) => sum + obligation.documentaryIds.length, 0),
+      result.obligations.reduce(
+        (sum, obligation) =>
+          sum +
+          (obligation.paymentStatus === "indeterminate" ? 0 : obligation.documentaryIds.length),
+        0,
+      ),
   } as const;
 }

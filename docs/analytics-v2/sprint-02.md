@@ -40,3 +40,13 @@ Os 30 cenários de caracterização e 12 regressões adicionais passaram com fix
 Playwright conferiu os novos rodapés em 1366 × 768 e 390 × 844, com totais independentes e sem sobreposição. Apple Design, Frontend Design e UI/UX Pro Max orientaram a posição do aviso junto ao total e sua legibilidade. Superpowers orientou os testes e a revisão. As skills de BI e Supabase orientaram a cobertura, o grão e as consultas agregadas somente leitura.
 
 A regressão final com PostgreSQL descartável passou em 387 verificações, sem falhas ou omissões. Typecheck, build cliente/SSR/Nitro/PWA e cinco smoke tests locais passaram. O lint geral manteve 24 avisos preexistentes e zero erros, com nova verificação focada do reconciliador após a última correção.
+
+## Revisão de RN-03 e RN-08
+
+G31 esclareceu que duas cadeias comprovadas podem ter as mesmas características documentais. O reconciliador preserva as duas obrigações e avalia a identidade dos pagamentos separadamente. Uma transferência comprovada conserva o valor original e usa a competência de origem quando disponível. A data de baixa da sucessora fica na trilha documental.
+
+Previsão e inadimplência passaram a consumir a posição reconciliada em testes. A previsão mantém a fotografia imutável, e cada cálculo produz cobertura própria. A revisão verificou que evidências conflitantes do mesmo pagamento mantêm ambas as cadeias em revisão. Uma divergência entre vencimento e elegibilidade impede a projeção de recuperação até confirmação. Recebimentos mensais e LTV realizado omitem pagamentos com competência original desconhecida e contabilizam essa lacuna.
+
+O caso confirmado e a conferência independente das datas estão no [relatório de reconciliação](grupos-multidocumento.md). A aplicação de totais reais depende de fonte com cobertura para os elos, identidade e competência de pagamento, posição efetiva da carteira e agenda de renovação. O LTV acrescenta a necessidade de identidade de cliente comprovada.
+
+A regressão final executou 398 verificações com PostgreSQL descartável, incluindo 53 verificações focadas nas regras e guardas. Typecheck, build e cinco smoke tests locais passaram. O lint geral registrou os 24 avisos preexistentes e zero erros. Os motores operacionais e os Repasses passaram nas guardas do baseline.

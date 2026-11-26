@@ -18,7 +18,7 @@ Em uma análise histórica, a situação é a que vigorava na data de referênci
 - Reconciliar escopo, detalhamento, numerador e denominador. Distinguir ausência de base, zero de preenchimento e seleção vazia. Testar apólice ativa inadimplente, pessoa com várias apólices e cancelamento posterior à posição histórica.
 - Conferir escopo e data visíveis em desktop e mobile, inclusive por teclado. Exportações, relatórios e apresentação devem levar o escopo efetivo.
 - Preservar Repasses Excelsior em fontes, elegibilidade, regras, apresentação e resultados. O filtro DP-22 fica fora desse gráfico.
-- Validar os 30 cenários de caracterização das regras operacionais. Conservar competência e valor de quitação transferida, sinalizar elos indeterminados, mostrar a cobertura e reconciliar agregados com detalhes.
+- Validar os 30 cenários de caracterização e as regressões de RN-03 e RN-08. Separar cadeias distintas mesmo com dados documentais coincidentes. Preservar o valor e a competência original comprovada na transferência, sinalizar elos e competência indeterminados e reconciliar agregados e detalhes com cobertura explícita.
 - Validar a data de fechamento, preservar a expectativa inicial e separar perda de elegibilidade, saldo recuperável, histórico e realizado.
 - Encerrar o vínculo somente após a última apólice ativa. Separar as causas definitivas de churn e preservar coorte e histórico quando o cliente contratar outra apólice.
 

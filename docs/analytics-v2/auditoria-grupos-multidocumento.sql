@@ -105,6 +105,21 @@ with cancellations as (
   where seq is not null and parcela is not null and data_vencimento is not null
   group by numero_apolice, parcela, data_vencimento
   having count(distinct seq) > 1
+), successor_lags as (
+  -- Documentos sobreviventes no recorte. A proximidade não prova o elo de pagamento.
+  select date_key, extract(epoch from (j.data_quitacao - stamp::timestamptz)) / 60 as minutes
+  from grouped g
+  join joined j using (numero_apolice, parcela, data_vencimento)
+  join public.endorsements e on e.numero_apolice = j.numero_apolice
+    and right(lpad(e.numero_endosso, 6, '0'), 6) = j.seq
+  cross join lateral (values
+    ('registro_origem', e.proposta::jsonb #>> '{endosso_A,proposta_endosso_A,proposta,datas,registro_origem}'),
+    ('assinatura', e.proposta::jsonb #>> '{endosso_A,proposta_endosso_A,proposta,datas,assinatura}'),
+    ('ingestao_endosso', e.created_at::text)
+  ) dates(date_key, stamp)
+  where g.sem_cancelamento_cobranca > 1 and g.sem_cancelamento_observado = 1
+    and j.ativa_cobranca and not j.endosso_c and j.quitada
+    and j.data_quitacao is not null and pg_input_is_valid(stamp, 'timestamp with time zone')
 ), disputed_history as (
   select g.numero_apolice, g.parcela, g.data_vencimento, j.seq,
     h.before_data->>'data_quitacao' as old_date, h.after_data->>'data_quitacao' as new_date
@@ -132,6 +147,13 @@ select (select count(*) from documents) as linhas_cobranca,
   (select count(*) from origin_profile where docs > 1 and live_docs > 1) as origens_com_multiplos_documentos_vigentes,
   (select count(*) from origin_profile where docs > 1 and live_docs > 1 and live_due_dates > 1) as origens_vigentes_com_vencimentos_distintos,
   (select count(*) from documents where reversao_explicita) as indicios_reversao_status,
+  (select jsonb_agg(to_jsonb(lag_summary) order by date_key)
+   from (select date_key, count(*) as registros,
+    count(*) filter (where minutes between 0 and 60) as ate_uma_hora,
+    count(*) filter (where minutes >= 3 * 1440 and minutes < 5 * 1440) as tres_a_cinco_dias,
+    count(*) filter (where minutes < 0) as baixa_anterior
+    from successor_lags group by date_key
+  ) lag_summary) as comparacoes_de_tempo,
   (select count(*) from public.policy_sync_changes where upper(concat_ws(' ',
     before_data->>'status_pagamento', after_data->>'status_pagamento',
     before_data->>'situacao_emissao', after_data->>'situacao_emissao'
