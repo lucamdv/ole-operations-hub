@@ -18,5 +18,13 @@ Em uma análise histórica, a situação é a que vigorava na data de referênci
 - Reconciliar escopo, detalhamento, numerador e denominador. Distinguir ausência de base, zero de preenchimento e seleção vazia. Testar apólice ativa inadimplente, pessoa com várias apólices e cancelamento posterior à posição histórica.
 - Conferir escopo e data visíveis em desktop e mobile, inclusive por teclado. Exportações, relatórios e apresentação devem levar o escopo efetivo.
 - Preservar Repasses Excelsior em fontes, elegibilidade, regras, apresentação e resultados. O filtro DP-22 fica fora desse gráfico.
+- Validar os 30 cenários de caracterização das regras operacionais. Conservar competência e valor de quitação transferida, sinalizar elos indeterminados, mostrar a cobertura e reconciliar agregados com detalhes.
+- Validar a data de fechamento, preservar a expectativa inicial e separar perda de elegibilidade, saldo recuperável, histórico e realizado.
+- Encerrar o vínculo somente após a última apólice ativa. Separar as causas definitivas de churn e preservar coorte e histórico quando o cliente contratar outra apólice.
 
-[Rastreabilidade](rastreabilidade.md) · [Contratos de aplicação](contratos.md) · [Auditoria da Sprint 0](sprint-00.md) · [Fundação da Sprint 1](sprint-01.md)
+## Decisões revisadas
+
+- **DP-03.** Churn efetivo reúne perdas definitivas por cancelamento e por inadimplência após suspensão. Clientes ativos em atraso ou pré-suspensão compõem risco por cliente distinto. O relacionamento subsiste enquanto o cliente mantiver apólice ativa. [Retenção e coortes](metodologia-retencao.md)
+- **DP-05.** Previsão por obrigação reconciliada e elegibilidade comprovada no fechamento. Adimplentes elegíveis entram como regulares e atrasadas elegíveis entram como risco. Inadimplentes, suspensas e canceladas ficam fora. Pagamentos anuais entram integralmente na próxima renovação elegível. A expectativa inicial fica congelada. [Previsão](metodologia-previsao.md)
+
+[Rastreabilidade](rastreabilidade.md) · [Contratos de aplicação](contratos.md) · [Regras operacionais](regras-operacionais.md) · [Auditoria da Sprint 0](sprint-00.md) · [Fundação da Sprint 1](sprint-01.md)

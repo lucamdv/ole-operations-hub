@@ -1,6 +1,8 @@
-import { withinRange } from "./date-filter.ts";
+import { isCivilDate, withinRange } from "./date-filter.ts";
 import type { BillingHealthRow } from "./dashboard-core.ts";
 import { fortalezaDateKey } from "../kpis/derive.ts";
+import type { PolicyStatus } from "../policies/status.ts";
+import { canStillPay } from "./receipt-forecast.ts";
 
 export const COLLECTION_STAGES = {
   upcoming: "A vencer",
@@ -14,7 +16,12 @@ export const COLLECTION_AGE_RANGES = ["1–9 dias", "10–29 dias", "30–59 dia
 type CollectionStage = keyof typeof COLLECTION_STAGES;
 type DocumentaryRow = Pick<
   BillingHealthRow,
-  "numero_parcela" | "situacao_emissao" | "status_pagamento" | "data_vencimento" | "data_quitacao"
+  | "numero_apolice"
+  | "numero_parcela"
+  | "situacao_emissao"
+  | "status_pagamento"
+  | "data_vencimento"
+  | "data_quitacao"
 >;
 
 export interface DocumentaryCollection {
@@ -25,13 +32,12 @@ export interface DocumentaryCollection {
     stage: CollectionStage;
     daysOverdue: number;
     count: number;
+    nonPayable: number;
   }>;
 }
 
 function civilDateTime(date: string | null) {
-  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-  const day = new Date(`${date}T00:00:00Z`);
-  return Number.isFinite(+day) && day.toISOString().slice(0, 10) === date ? +day : null;
+  return isCivilDate(date) ? Date.parse(`${date}T00:00:00Z`) : null;
 }
 
 /** Recebe parcelas já deduplicadas dentro do documento. A posição é atual. */
@@ -39,6 +45,7 @@ export function deriveDocumentaryCollection(
   rows: readonly DocumentaryRow[],
   referenceDate: string,
   thresholdDays: number,
+  policyStatuses?: ReadonlyMap<string, PolicyStatus>,
 ): DocumentaryCollection {
   const reference = civilDateTime(referenceDate);
   if (reference === null) throw new Error("Data de referência da cobrança inválida");
@@ -78,9 +85,15 @@ export function deriveDocumentaryCollection(
           ? "delinquent"
           : "late";
     const key = `${dueDate}:${stage}`;
+    const nonPayable =
+      open && canStillPay(policyStatuses?.get(row.numero_apolice)) === false ? 1 : 0;
     const point = points.get(key);
-    if (point) point.count += 1;
-    else points.set(key, { dueDate, stage, daysOverdue, count: 1 });
+    if (point) {
+      point.count += 1;
+      point.nonPayable += nonPayable;
+    } else {
+      points.set(key, { dueDate, stage, daysOverdue, count: 1, nonPayable });
+    }
   }
 
   return { cancelledDocuments, unclassifiedDocuments, points: Array.from(points.values()) };
@@ -93,15 +106,19 @@ export function summarizeDocumentaryCollection(
   const stages = { upcoming: 0, late: 0, delinquent: 0, settled: 0 };
   const aging = [0, 0, 0, 0];
   let total = 0;
+  let nonPayableOpen = 0;
+  let nonPayableOverdue = 0;
   for (const point of position.points) {
     if (!withinRange(point.dueDate, bounds)) continue;
     stages[point.stage] += point.count;
     total += point.count;
+    nonPayableOpen += point.nonPayable;
     if (point.daysOverdue > 0) {
       const band =
         point.daysOverdue < 10 ? 0 : point.daysOverdue < 30 ? 1 : point.daysOverdue < 60 ? 2 : 3;
       aging[band]! += point.count;
+      nonPayableOverdue += point.nonPayable;
     }
   }
-  return { stages, aging, total };
+  return { stages, aging, total, nonPayableOpen, nonPayableOverdue };
 }

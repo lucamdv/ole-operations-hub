@@ -245,6 +245,8 @@ function DocumentaryCollectionChart({
       }));
   const max = Math.max(...rows.map(({ count }) => count));
   const total = aging ? summary.stages.late + summary.stages.delinquent : summary.total;
+  const openCount = aging ? total : total - summary.stages.settled;
+  const nonPayable = aging ? summary.nonPayableOverdue : summary.nonPayableOpen;
   const dateLabel = (day: string) => day.split("-").reverse().join("/");
   const { from, to } = bounds;
   let dueLabel = "Vencimento em todo o período";
@@ -291,6 +293,12 @@ function DocumentaryCollectionChart({
           <> {formatInt(position.unclassifiedDocuments)} sem classificação na base carregada.</>
         )}
       </p>
+      {openCount > 0 && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          De {formatInt(openCount)} em aberto, {formatInt(nonPayable)} sem possibilidade de pagamento
+          pela situação atual da apólice. A elegibilidade das demais depende de reconciliação.
+        </p>
+      )}
     </AnalyticsCard>
   );
 }

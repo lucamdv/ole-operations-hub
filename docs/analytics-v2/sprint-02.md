@@ -11,7 +11,9 @@ O Financeiro ganhou duas visões da posição atual, Funil de cobrança e Inadim
 
 ## Limites e rastreabilidade
 
-Funil e faixas entregam a unidade documental. Filtros de cobertura e situação de cobrança e perspectivas por contrato e USD ficam pendentes. A chave documental permite contar registros. A mesma obrigação econômica pode aparecer sob endossos distintos e precisa de reconciliação antes de somar valores ou estimar recebimentos. A previsão e a evolução histórica dependem de vínculo, reversões e estado efetivo no fechamento. [Identidade financeira](identidade-obrigacoes.md)
+Funil e faixas entregam a unidade documental. Filtros de cobertura e situação de cobrança e perspectivas por contrato e USD ficam pendentes. A chave documental permite contar registros. A mesma obrigação econômica pode aparecer sob endossos distintos e precisa de reconciliação antes de somar valores ou estimar recebimentos. A previsão e a evolução histórica dependem de vínculo, reversões, agenda e estado efetivo no fechamento. [Identidade financeira](identidade-obrigacoes.md) · [Previsão](metodologia-previsao.md)
+
+As RN-10 e RN-11 acrescentaram uma contagem de parcelas em aberto sem possibilidade de pagamento pela situação atual da apólice. A nova informação acompanha os mesmos filtros do painel e a área exportável. A contagem documental conserva os registros e sua unidade. [Regras operacionais](regras-operacionais.md) · [Auditoria de grupos](grupos-multidocumento.md)
 
 O contrato atual do prêmio e os Repasses Excelsior continuam operando a partir de seus pipelines. As perspectivas adicionais de Composição do Prêmio continuam pendentes de evidência. [Contratos](contratos.md) · [20 módulos e 22 decisões](rastreabilidade.md)
 
@@ -30,3 +32,11 @@ A ocupação está registrada em texto no recorte. Não foi identificado código
 Playwright conferiu os componentes reais com dados sintéticos em 1366 × 768 e 390 × 844, com regressão dos filtros da Sprint 1. A suíte reconciliou a soma das faixas e os totais do funil, filtrou um único dia, preservou o outro painel e confirmou o período no card exportável. A inspeção visual detectou sobreposição do controle externo no mobile. O layout agora dá linhas próprias ao controle e ao card, com prova de separação vertical e ausência de overflow horizontal. As capturas locais foram revisadas, incluindo o recorte de um dia.
 
 A regressão final passou em 345 verificações com PostgreSQL 17.5 descartável, sem falhas e sem testes omitidos. Typecheck, build cliente/SSR/Nitro/PWA e cinco smoke tests em loopback passaram. O lint manteve 24 avisos preexistentes e zero erros. A conferência com `652bae8` confirmou a igualdade dos trechos protegidos de renderização, tooltip e cálculo dos Repasses, além de ausência de mudanças em fontes, regras e estilos compartilhados.
+
+## Verificação das regras operacionais
+
+Os 30 cenários de caracterização e 12 regressões adicionais passaram com fixtures sintéticas. A revisão independente identificou casos de valor divergente em correção quitada, quitação potencialmente duplicada em versões intermediárias e conflitos de causa e risco no mesmo dia. As correções preservam os motivos de pendência e a cobertura. Os mesmos testes guardam Repasses e os motores operacionais por hash do baseline.
+
+Playwright conferiu os novos rodapés em 1366 × 768 e 390 × 844, com totais independentes e sem sobreposição. Apple Design, Frontend Design e UI/UX Pro Max orientaram a posição do aviso junto ao total e sua legibilidade. Superpowers orientou os testes e a revisão. As skills de BI e Supabase orientaram a cobertura, o grão e as consultas agregadas somente leitura.
+
+A regressão final com PostgreSQL descartável passou em 387 verificações, sem falhas ou omissões. Typecheck, build cliente/SSR/Nitro/PWA e cinco smoke tests locais passaram. O lint geral manteve 24 avisos preexistentes e zero erros, com nova verificação focada do reconciliador após a última correção.

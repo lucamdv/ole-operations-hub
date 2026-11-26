@@ -26,7 +26,7 @@ import {
 } from "@/lib/analytics/dashboard-core";
 import { dedupeBillingRecords, type BillingRecord } from "@/lib/billing/status";
 import { policyEndorsementSignal, translateProposta } from "@/lib/excelsior/translate";
-import { derivePolicyStatus, type PolicyEndorsementSignal } from "@/lib/policies/status";
+import { derivePolicyStatus, type PolicyEndorsementSignal, type PolicyStatus } from "@/lib/policies/status";
 
 export interface IssuanceBucket {
   month: string;
@@ -313,6 +313,7 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
       endorsementSignalsByPolicy.set(emission.numero_apolice, signals);
     }
 
+    const policyStatuses = new Map<string, PolicyStatus>();
     const portfolioInput: PortfolioPolicyInput[] = policies.map((policy) => {
       const translated = translateProposta(policy.proposta);
       const insured = translated.partes.find((party) => normalizedText(party.papel) === "SEGURADO");
@@ -321,6 +322,7 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
         endorsementSignalsByPolicy.get(policy.numero_apolice) ?? [],
         { delinquencyAfterDays: data.delinquencyDays, referenceAt: `${referenceDate}T12:00:00Z` },
       );
+      policyStatuses.set(policy.numero_apolice, status.status);
       const issuanceMonth =
         pickMonth(
           translated.datas.dataEmissao ??
@@ -382,6 +384,7 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
         dedupedBilling,
         referenceDate,
         financialHealth.thresholdDays,
+        policyStatuses,
       ),
       repasseByMonth,
       portfolioStatus: portfolio.status,

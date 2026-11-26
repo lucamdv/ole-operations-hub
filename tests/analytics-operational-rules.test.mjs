@@ -1,0 +1,399 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  reconcileObligations,
+  receiptsInMonth,
+} from "../src/lib/analytics/financial-reconciliation.ts";
+import {
+  captureReceiptForecast,
+  compareReceiptForecasts,
+} from "../src/lib/analytics/receipt-forecast.ts";
+import { deriveCustomerLifecycle } from "../src/lib/analytics/customer-lifecycle.ts";
+import {
+  deriveDocumentaryCollection,
+  summarizeDocumentaryCollection,
+} from "../src/lib/analytics/documentary-collection.ts";
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+
+const normalizedSource = (file) => readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+
+function sourceFiles(path) {
+  if (!statSync(path).isDirectory()) return [path];
+  return readdirSync(path).flatMap((name) => sourceFiles(`${path}/${name}`));
+}
+
+function sourceDigest(paths) {
+  const files = paths.flatMap(sourceFiles).sort();
+  return sha256(JSON.stringify(files.map((file) => [file, normalizedSource(file)])));
+}
+
+const open = (id, overrides = {}) => ({
+  id,
+  policyId: "policy",
+  documentId: id,
+  installmentNumber: "1",
+  dueDate: "2026-10-20",
+  amountUsdCents: 10000,
+  disposition: "current",
+  payment: null,
+  ...overrides,
+});
+const paid = (id, overrides = {}) =>
+  open(id, {
+    payment: { date: "2026-10-10", usdCents: 10000 },
+    ...overrides,
+  });
+const transfer = (first, last) =>
+  reconcileObligations(
+    [paid("original", { disposition: "replaced", ...first }), paid("correction", last)],
+    [{ from: "original", to: "correction" }],
+  );
+const correction = (changes) =>
+  reconcileObligations(
+    [open("original", { disposition: "replaced" }), open("correction", changes)],
+    [{ from: "original", to: "correction" }],
+  );
+
+test("01 faturamentos com parcela 1 e vencimentos diferentes são obrigações distintas", () => {
+  const r = reconcileObligations([open("a"), open("b", { dueDate: "2026-11-20" })], []);
+  assert.equal(r.obligations.length, 2);
+});
+test("02 cancelamento para correção mantém o histórico documental", () => {
+  assert.deepEqual(transfer().obligations[0].documentaryIds, ["original", "correction"]);
+});
+test("03 transferência de quitação produz um recebimento", () => {
+  const r = transfer();
+  assert.equal(receiptsInMonth(r, "2026-10").receipts.length, 1);
+});
+test("04 transferência mantém o valor pago original", () => {
+  assert.equal(transfer().obligations[0].payment.usdCents, 10000);
+});
+test("05 transferência mantém a data de quitação", () => {
+  assert.equal(transfer().obligations[0].payment.date, "2026-10-10");
+});
+test("06 correção com vencimento em novembro não muda o recebimento de outubro", () => {
+  const r = transfer({}, { dueDate: "2026-11-20" });
+  assert.equal(receiptsInMonth(r, "2026-10").verifiedUsdCents, 10000);
+  assert.equal(receiptsInMonth(r, "2026-11").verifiedUsdCents, 0);
+});
+test("07 correção aberta substitui o valor pendente", () => {
+  assert.equal(correction({ amountUsdCents: 15000 }).obligations[0].amountUsdCents, 15000);
+});
+test("08 correção aberta substitui o vencimento", () => {
+  assert.equal(correction({ dueDate: "2026-11-20" }).obligations[0].dueDate, "2026-11-20");
+});
+test("09 correção aberta pode mudar número, valor e vencimento", () => {
+  const [row] = correction({
+    installmentNumber: "2",
+    amountUsdCents: 15000,
+    dueDate: "2026-11-20",
+  }).obligations;
+  assert.deepEqual([row.amountUsdCents, row.dueDate], [15000, "2026-11-20"]);
+});
+test("10 cadeia múltipla conserva todas as versões e o registro final", () => {
+  const r = reconcileObligations(
+    [open("c"), open("a", { disposition: "replaced" }), open("b", { disposition: "replaced" })],
+    [
+      { from: "b", to: "c" },
+      { from: "a", to: "b" },
+    ],
+  );
+  assert.deepEqual(r.obligations[0].documentaryIds, ["a", "b", "c"]);
+});
+test("11 colisão vigente RN-03 é retida como inconsistente, sem escolha arbitrária", () => {
+  const r = reconcileObligations([open("a"), open("b")], []);
+  assert.equal(r.obligations.length, 0);
+  assert.equal(r.issues.filter((i) => i.reason === "duplicate-current").length, 2);
+});
+test("12 quitações divergentes em valor bloqueiam o caixa da cadeia", () => {
+  const r = transfer({}, { payment: { date: "2026-10-10", usdCents: 10100 } });
+  assert.equal(r.issues[0].reason, "payment-conflict");
+  assert.equal(receiptsInMonth(r, "2026-10").status, "unavailable");
+});
+test("13 cancelamento contratual preserva quitação comprovada sem estorno", () => {
+  const r = reconcileObligations([paid("a", { disposition: "terminated" })], []);
+  assert.equal(receiptsInMonth(r, "2026-10").verifiedUsdCents, 10000);
+});
+
+const forecast = (month, candidates) => captureReceiptForecast(month, "2026-10-25", candidates);
+const candidate = (overrides = {}) => ({
+  id: "exposure",
+  policyId: "policy",
+  cadence: "monthly",
+  amountUsdCents: 12000,
+  date: "2026-11-20",
+  status: "PAGA",
+  canPay: true,
+  canRenew: true,
+  kind: "renewal",
+  ...overrides,
+});
+test("14 previsão anual reconhece o valor integral na próxima renovação", () => {
+  assert.equal(forecast("2026-11", [candidate({ cadence: "annual" })]).regularUsdCents, 12000);
+});
+test("15 previsão anual não parcela nem replica o valor em meses intermediários", () => {
+  assert.equal(forecast("2026-12", [candidate({ cadence: "annual" })]).regularUsdCents, 0);
+});
+test("duas próximas renovações anuais para a mesma apólice exigem validação de agenda", () => {
+  const r = forecast("2026-11", [
+    candidate({ cadence: "annual" }),
+    candidate({ id: "repeat", cadence: "annual", date: "2026-12-20" }),
+  ]);
+  assert.equal(r.regularUsdCents, 0);
+  assert.equal(r.status, "partial");
+});
+
+test("16 atraso elegível de competência anterior é recuperação em risco", () => {
+  const r = forecast("2026-11", [
+    candidate({ kind: "open", status: "ATRASADA", date: "2026-10-22" }),
+  ]);
+  assert.equal(r.recoveryUsdCents, 12000);
+  assert.equal(r.atRiskUsdCents, 12000);
+});
+test("17 renovação elegível em atraso entra em risco", () => {
+  assert.equal(forecast("2026-11", [candidate({ status: "ATRASADA" })]).atRiskUsdCents, 12000);
+});
+test("18 pré-suspensão bloqueia pagamento e renovação apesar das flags de origem", () => {
+  const r = forecast("2026-11", [candidate({ status: "INADIMPLENTE" })]);
+  assert.equal(r.items[0].classification, "excluded");
+  assert.equal(r.regularUsdCents + r.atRiskUsdCents, 0);
+});
+test("19 parcelas suspensas permanecem evidência histórica e ficam fora do saldo", () => {
+  const r = forecast("2026-11", [candidate({ kind: "open", status: "SUSPENSA" })]);
+  assert.equal(r.items[0].amountUsdCents, 12000);
+  assert.equal(r.recoverableUsdCents, 0);
+});
+test("20 saldo recuperável soma somente posições abertas com elegibilidade comprovada", () => {
+  const r = forecast("2026-11", [
+    candidate({ id: "eligible", kind: "open" }),
+    candidate({ id: "blocked", kind: "open", canPay: false }),
+    candidate({ id: "unknown", kind: "open", canPay: null }),
+  ]);
+  assert.equal(r.recoverableUsdCents, 12000);
+  assert.equal(r.status, "partial");
+});
+
+const start = (policyId = "a", date = "2026-01-01") => ({ type: "start", policyId, date });
+const end = (policyId = "a", date = "2026-03-01", reason = "suspension") => ({
+  type: "end",
+  policyId,
+  date,
+  reason,
+});
+test("21 apólice suspensa não reativa com o mesmo ID", () => {
+  const r = deriveCustomerLifecycle([start(), end(), start("a", "2026-05-01")]);
+  assert.equal(r.active, false);
+  assert.equal(r.issues.length, 1);
+});
+test("22 suspensão da última apólice gera churn por inadimplência", () => {
+  const r = deriveCustomerLifecycle([start(), end()]);
+  assert.deepEqual(r.churn, [{ date: "2026-03-01", cause: "delinquency" }]);
+});
+test("23 outra apólice ativa conserva o relacionamento", () => {
+  assert.deepEqual(deriveCustomerLifecycle([start(), start("b"), end()]).churn, []);
+});
+test("24 nova contratação após suspensão recupera o relacionamento", () => {
+  const r = deriveCustomerLifecycle([start(), end(), start("b", "2026-05-01")]);
+  assert.deepEqual(r.recoveries, ["2026-05-01"]);
+});
+test("25 recuperação mantém a data original de aquisição da coorte", () => {
+  assert.equal(
+    deriveCustomerLifecycle([start(), end(), start("b", "2026-05-01")]).acquiredOn,
+    "2026-01-01",
+  );
+});
+test("26 recuperação não apaga o churn histórico", () => {
+  const r = deriveCustomerLifecycle([start(), end(), start("b", "2026-05-01")]);
+  assert.equal(r.churn.length, 1);
+  assert.equal(r.active, true);
+});
+test("27 perda de elegibilidade preserva a expectativa inicial congelada", () => {
+  const initial = forecast("2026-11", [candidate()]);
+  const updated = captureReceiptForecast("2026-11", "2026-11-04", [
+    candidate({ status: "INADIMPLENTE" }),
+  ]);
+  const r = compareReceiptForecasts(initial, updated);
+  assert.equal(r.initial.regularUsdCents, 12000);
+  assert.equal(r.updated.regularUsdCents, 0);
+  assert.deepEqual(r.lostEligibilityIds, ["exposure"]);
+});
+test("28 agregado e detalhe reconciliam, com cobertura parcial nominal", () => {
+  const r = reconcileObligations(
+    [paid("verified", { policyId: "other-policy" }), paid("unlinked", { disposition: "replaced" })],
+    [],
+  );
+  const period = receiptsInMonth(r, "2026-10");
+  assert.equal(
+    period.verifiedUsdCents,
+    period.receipts.reduce((sum, p) => sum + p.usdCents, 0),
+  );
+  assert.equal(period.status, "partial");
+  assert.equal(period.unresolvedDocumentaryCount, 1);
+});
+test("29 Repasses Excelsior preserva o gráfico, as fontes, as regras e o pipeline", () => {
+  const paths = [
+    "src/lib/analytics/paid-active.ts",
+    "src/lib/analytics/repasse-rules.ts",
+    "src/lib/repasse-map",
+    "src/lib/repasse-map.functions.ts",
+    "src/styles.css",
+  ];
+  // Digests do baseline 652bae8, com o fim de linha normalizado para a CI.
+  assert.equal(
+    sourceDigest(paths),
+    "649fb39d6735a77a4cc490a0de61da8b46143cd70356263b01073e706243d354",
+  );
+  for (const [file, start, end, expected] of [
+    [
+      "src/components/analytics/dashboard-charts.tsx",
+      "export function RepasseChart",
+      "export function AnalyticsChartView",
+      "25857fff02c234f9efd5cb3853b05a48d78081edb3f6d51c10a7cc63c5d87671",
+    ],
+    [
+      "src/lib/analytics.functions.ts",
+      "    const paidActive = derivePaidActivePremiums(",
+      "    const referenceDate = currentFortalezaDate();",
+      "e2cdfcebce1660a942c4a8b40832bb50357e2ec2d7bdba86a16947b7a8b0c561",
+    ],
+  ]) {
+    assert.equal(sha256(normalizedSource(file).split(start)[1].split(end)[0]), expected, file);
+  }
+});
+test("30 motores operacionais e callbacks permanecem idênticos à base", () => {
+  assert.equal(
+    sourceDigest([
+      "src/lib/excelsior",
+      "src/lib/policies/status.ts",
+      "src/lib/billing",
+      "src/routes/api/public/billing-sync-callback.ts",
+      "src/routes/api/public/policy-sync-callback.ts",
+    ]),
+    "e9d5668a5a118c4234cf051f8ddce023032e65391ba3791fc31fc5e83af85697",
+  );
+});
+
+test("RN-08 mudança da data de pagamento gera conflito mesmo mantendo os centavos", () => {
+  const r = transfer({}, { payment: { date: "2026-11-05", usdCents: 10000 } });
+  assert.equal(r.issues[0].reason, "payment-conflict");
+});
+test("RN-07 a correção de parcela quitada mantém também o valor documental", () => {
+  const r = transfer({}, { amountUsdCents: 15000 });
+  assert.equal(r.issues[0].reason, "payment-conflict");
+});
+
+test("possível sucessora aberta no mesmo recorte não vira cobrança de uma parcela quitada", () => {
+  const r = reconcileObligations(
+    [paid("original", { disposition: "replaced" }), open("current")],
+    [],
+  );
+  assert.equal(r.obligations.length, 0);
+  assert.ok(r.issues.some((issue) => issue.reason === "ambiguous-payment"));
+});
+
+test("duas quitações em documentos independentes no mesmo vencimento pedem prova do dinheiro", () => {
+  const r = reconcileObligations(
+    [paid("ended", { disposition: "terminated" }), paid("current")],
+    [],
+  );
+  assert.equal(receiptsInMonth(r, "2026-10").status, "unavailable");
+  assert.equal(r.issues.length, 2);
+});
+
+test("a quitação de versão intermediária conflita com outra cadeia no vencimento anterior", () => {
+  const r = reconcileObligations(
+    [
+      paid("old", { disposition: "replaced" }),
+      paid("current", { installmentNumber: "2", dueDate: "2026-11-20" }),
+      paid("external", { disposition: "terminated" }),
+    ],
+    [{ from: "old", to: "current" }],
+  );
+  assert.equal(receiptsInMonth(r, "2026-10").status, "unavailable");
+  assert.equal(r.issues.filter((issue) => issue.reason === "ambiguous-payment").length, 2);
+});
+
+test("chave documental duplicada sinaliza as duas linhas mesmo com IDs físicos diferentes", () => {
+  const r = reconcileObligations(
+    [
+      paid("a", { disposition: "terminated", documentId: "same", installmentNumber: "01" }),
+      paid("b", { disposition: "terminated", documentId: "same" }),
+    ],
+    [],
+  );
+  assert.equal(r.obligations.length, 0);
+  assert.equal(r.issues.filter((issue) => issue.reason === "invalid-document").length, 2);
+});
+
+test("provas conflitantes no mesmo dia não atribuem uma causa pela ordem de chegada", () => {
+  for (const reasons of [
+    ["suspension", "cancellation"],
+    ["cancellation", "suspension"],
+  ]) {
+    const result = deriveCustomerLifecycle([
+      start(),
+      ...reasons.map((reason) => end("a", "2026-03-01", reason)),
+    ]);
+    assert.equal(result.churn[0].cause, "undetermined");
+    assert.equal(result.issues.length, 2);
+  }
+});
+
+test("pré-suspensão é risco de vínculo ativo e conflitos de risco ficam indeterminados", () => {
+  const late = { type: "risk", date: "2026-02-01", policyId: "a", risk: "late" };
+  const over = { ...late, risk: "pre-suspension" };
+  assert.equal(deriveCustomerLifecycle([start(), over]).risk, "pre-suspension");
+  const result = deriveCustomerLifecycle([start(), late, over]);
+  assert.equal(result.risk, "indeterminate");
+  assert.equal(result.issues.length, 2);
+});
+test("origem, valor e vencimento coincidentes não inventam um elo", () => {
+  const r = reconcileObligations([paid("a", { disposition: "replaced" }), paid("b")], []);
+  assert.equal(receiptsInMonth(r, "2026-10").status, "unavailable");
+  assert.equal(r.obligations.length, 0);
+});
+test("ramificações, vínculos cíclicos e explícita reversão são pendências", () => {
+  const rows = [open("a", { disposition: "replaced" }), open("b"), open("c")];
+  const r = reconcileObligations(rows, [
+    { from: "a", to: "b" },
+    { from: "a", to: "c" },
+  ]);
+  assert.equal(r.issues[0].reason, "invalid-replacement");
+  const cycle = reconcileObligations(rows.slice(0, 2), [
+    { from: "a", to: "b" },
+    { from: "b", to: "a" },
+  ]);
+  assert.equal(cycle.issues[0].reason, "invalid-replacement");
+  const reversal = reconcileObligations([paid("a", { hasReversal: true })], []);
+  assert.equal(reversal.issues[0].reason, "reversal-evidence");
+});
+
+test("funil documental preserva registros e identifica parcelas vedadas pela situação atual", () => {
+  const base = {
+    numero_parcela: "1",
+    situacao_emissao: "Ativa",
+    status_pagamento: "Aberta",
+    data_vencimento: "2026-11-16",
+    data_quitacao: null,
+  };
+  const rows = ["late", "suspended", "pre-suspension", "unknown"].map((numero_apolice) => ({
+    ...base,
+    numero_apolice,
+  }));
+  const states = new Map([
+    ["late", "ATRASADA"],
+    ["suspended", "SUSPENSA"],
+    ["pre-suspension", "INADIMPLENTE"],
+  ]);
+  const position = deriveDocumentaryCollection(rows, "2026-11-25", 10, states);
+  const summary = summarizeDocumentaryCollection(position, { from: null, to: null });
+  assert.equal(summary.total, 4);
+  assert.equal(summary.nonPayableOpen, 2);
+  assert.equal(summary.nonPayableOverdue, 2);
+  assert.equal(
+    summarizeDocumentaryCollection(position, { from: "2026-11-17", to: null }).nonPayableOpen,
+    0,
+  );
+});
