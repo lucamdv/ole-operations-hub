@@ -7,7 +7,14 @@ export const ANALYTICS_TABS = [
 
 export type AnalyticsTab = (typeof ANALYTICS_TABS)[number]["id"];
 export type AnalyticsPeriod =
-  "issuance" | "coverageStart" | "correction" | "settlement" | "due" | "auditMonth";
+  | "issuance"
+  | "coverageStart"
+  | "correction"
+  | "settlement"
+  | "due"
+  | "auditMonth"
+  | "audit"
+  | "position";
 
 interface ModuleConfig {
   tab: Exclude<AnalyticsTab, "overview">;
@@ -23,12 +30,15 @@ export const ANALYTICS_MODULES = {
   collection: { tab: "financial", contract: null, period: "due", width: "half" },
   collectionAging: { tab: "financial", contract: null, period: "due", width: "half" },
   cashForecast: { tab: "financial", contract: null, period: "settlement", width: "full" },
+  delinquencyHistory: { tab: "financial", contract: null, period: "position", width: "half" },
+  portfolioHistory: { tab: "portfolio", contract: null, period: "position", width: "half" },
   portfolioStatus: { tab: "portfolio", contract: "all", period: null, width: "full" },
   ageDistribution: { tab: "portfolio", contract: "active", period: null, width: "full" },
   professions: { tab: "portfolio", contract: "active", period: "coverageStart", width: "full" },
   beneficiaries: { tab: "portfolio", contract: "active", period: null, width: "full" },
   geography: { tab: "portfolio", contract: "active", period: null, width: "full" },
   recurrence: { tab: "operational", contract: null, period: "auditMonth", width: "full" },
+  inconsistencyRate: { tab: "operational", contract: null, period: "audit", width: "full" },
   corrections: { tab: "operational", contract: null, period: "correction", width: "half" },
   issuances: { tab: "operational", contract: null, period: "issuance", width: "half" },
 } as const satisfies Record<string, ModuleConfig>;

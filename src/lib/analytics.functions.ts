@@ -20,6 +20,7 @@ import { derivePaidActivePremiums } from "@/lib/analytics/paid-active";
 import { buildFinancialReadModel, type FinancialReadModel } from "@/lib/analytics/financial-read-model";
 import { readApprovedPredecessors } from "@/lib/analytics/approved-replacements";
 import type { GeographicAnalytics } from "@/lib/analytics/geography";
+import type { PortfolioPosition } from "@/lib/analytics/portfolio-history";
 import type { PortfolioProfile } from "@/lib/analytics/portfolio-profile-summary";
 import type { ReceiptForecastComparison } from "@/lib/analytics/receipt-forecast-store.server";
 import type { CollectionBounds } from "@/lib/analytics/collection-position";
@@ -38,8 +39,8 @@ import {
 } from "@/lib/analytics/dashboard-core";
 import { dedupeBillingRecords, type BillingRecord } from "@/lib/billing/status";
 import { policyEndorsementSignal, translateProposta } from "@/lib/excelsior/translate";
-import { DEFAULT_KPI_TARGETS } from "@/lib/kpis/derive";
-import { derivePolicyStatus, type PolicyEndorsementSignal, type PolicyStatus } from "@/lib/policies/status";
+import { DEFAULT_KPI_TARGETS, fortalezaDateKey } from "@/lib/kpis/derive";
+import { derivePolicyStatus, policyDocumentSequence, type PolicyEndorsementSignal, type PolicyStatus } from "@/lib/policies/status";
 
 export interface IssuanceBucket {
   month: string;
@@ -47,7 +48,9 @@ export interface IssuanceBucket {
   apolices: number;
   endossoAFatura: number;
   endossoACorrecao: number;
+  endossoB?: number;
   endossoC: number;
+  endossoD?: number;
   total: number;
 }
 
@@ -55,7 +58,9 @@ export type RepasseBucket = MonthlyRepasse;
 
 export interface AnalyticsAggregates {
   issuancesByMonth: IssuanceBucket[];
-  correctionsByPolicy: CorrectionPolicyBucket[];
+  observedIssuances?: { months: IssuanceBucket[]; undated: number };
+  undatedCorrections?: number;
+  correctionsByPolicy: (Pick<CorrectionPolicyBucket, "correctionMonths"> & { state?: PortfolioState; undatedCorrections?: number })[];
   financialHealth: FinancialHealth;
   documentaryCollection: DocumentaryCollection;
   financialEvidence?: FinancialReadModel;
@@ -64,6 +69,7 @@ export interface AnalyticsAggregates {
   repasseByMonth: RepasseBucket[];
   portfolioStatus: PortfolioStatusSummary;
   portfolioProfile?: PortfolioProfile;
+  portfolioPosition?: PortfolioPosition;
   geography?: GeographicAnalytics;
   policyAges: PolicyAgePoint[];
   beneficiaryRelationsByState: BeneficiaryRelationsByState;
@@ -227,10 +233,14 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
 
     const normalizedEmissions = emissions.map((emission) => {
       const raw = recordFrom(emission.proposta);
+      const type = resolveEndorsementType(raw);
       return {
         ...emission,
         month: pickMonth(resolveEmissionDate(raw) ?? emission.created_at),
-        type: resolveEndorsementType(raw),
+        recordedMonth: recordedOperationalMonth(
+          type ? recordFrom(raw[`endosso_${type}`]).data_emissao : resolveProposta(raw).data_emissao,
+        ),
+        type,
         isPolicy: Number.parseInt(emission.numero_endosso.replace(/\D/g, ""), 10) === 0,
       };
     });
@@ -339,6 +349,63 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
     const repasseByMonth = buildRepasseSeries(repasseInputByMonth, repasseStartMonth ?? null);
 
     const referenceDate = currentFortalezaDate();
+    const recordedMonths = new Map<string, IssuanceBucket>();
+    const documented = new Set<string>();
+    const seenOriginals = new Set<string>();
+    const correctionMonthsByPolicy = new Map<string, string[]>();
+    const undatedByPolicy = new Map<string, number>();
+    let undated = 0;
+    let undatedCorrections = 0;
+    for (const row of normalizedEmissions) {
+      if (!row.isPolicy && !row.type) continue;
+      const seq = policyDocumentSequence(row.numero_endosso, row.numero_apolice);
+      if (!seq) continue;
+      const key = JSON.stringify([row.numero_apolice, seq]);
+      if (documented.has(key)) continue;
+      documented.add(key);
+      if (row.isPolicy) seenOriginals.add(row.numero_apolice);
+      const correction = row.type === "A" && aClassification.get(row.id) === "correction";
+      if (!row.recordedMonth || row.recordedMonth > referenceDate.slice(0, 7)) {
+        undated++;
+        if (correction) {
+          undatedCorrections++;
+          undatedByPolicy.set(row.numero_apolice, (undatedByPolicy.get(row.numero_apolice) ?? 0) + 1);
+        }
+        continue;
+      }
+      const month = row.recordedMonth;
+      const bucket = recordedMonths.get(month) ?? {
+        month, label: monthLabel(month), apolices: 0, endossoAFatura: 0,
+        endossoACorrecao: 0, endossoB: 0, endossoC: 0, endossoD: 0, total: 0,
+      };
+      if (row.isPolicy) bucket.apolices++;
+      else if (correction) {
+        bucket.endossoACorrecao++;
+        const months = correctionMonthsByPolicy.get(row.numero_apolice) ?? [];
+        months.push(month);
+        correctionMonthsByPolicy.set(row.numero_apolice, months);
+      } else if (row.type === "A") bucket.endossoAFatura++;
+      else if (row.type === "B") bucket.endossoB = (bucket.endossoB ?? 0) + 1;
+      else if (row.type === "C") bucket.endossoC++;
+      else if (row.type === "D") bucket.endossoD = (bucket.endossoD ?? 0) + 1;
+      bucket.total++;
+      recordedMonths.set(month, bucket);
+    }
+    for (const policy of policies) {
+      if (seenOriginals.has(policy.numero_apolice)) continue;
+      const month = recordedOperationalMonth(resolveProposta(recordFrom(policy.proposta)).data_emissao);
+      if (!month || month > referenceDate.slice(0, 7)) {
+        undated++;
+        continue;
+      }
+      const bucket = recordedMonths.get(month) ?? {
+        month, label: monthLabel(month), apolices: 0, endossoAFatura: 0,
+        endossoACorrecao: 0, endossoB: 0, endossoC: 0, endossoD: 0, total: 0,
+      };
+      bucket.apolices++;
+      bucket.total++;
+      recordedMonths.set(month, bucket);
+    }
     const dedupedBilling = dedupeBillingRecords(billing);
 
     const billingByPolicy = new Map<string, BillingRecord[]>();
@@ -432,15 +499,41 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
     ]);
     const captureAvailable = operationalContext.scope === "homolog" &&
       operationalContext.environment !== "production";
+    const assessed = [...policyStatuses].filter(([policy, status]) =>
+      contractStateOf(status) === "ATIVA" &&
+      billingByPolicy.get(policy)?.some((row) => isCivilDate(row.data_vencimento?.slice(0, 10))),
+    );
+    const portfolioPosition: PortfolioPosition | undefined = captureAvailable ? {
+      as_of: referenceDate,
+      active_policies: portfolio.status.activePolicies,
+      suspended_policies: portfolio.status.suspendedPolicies,
+      cancelled_policies: portfolio.status.cancelledPolicies,
+      assessed_policies: assessed.length,
+      delinquent_policies: assessed.filter(([, status]) => status === "INADIMPLENTE").length,
+      threshold_days: financialHealth.thresholdDays,
+    } : undefined;
     const initial = await receiptStore.readInitialReceiptForecasts();
+    const laterProposalsByPolicy = new Map<string, Record<string, unknown>[]>();
+    for (const document of normalizedEmissions) {
+      if (document.isPolicy || (document.type !== "A" && document.type !== "B")) continue;
+      const proposals = laterProposalsByPolicy.get(document.numero_apolice) ?? [];
+      proposals.push(recordFrom(document.proposta));
+      laterProposalsByPolicy.set(document.numero_apolice, proposals);
+    }
     const beneficiaryPolicies = policies.map((policy) => ({
       state: contractStateOf(policyStatuses.get(policy.numero_apolice)!),
       proposta: recordFrom(policy.proposta),
+      laterProposals: laterProposalsByPolicy.get(policy.numero_apolice),
     }));
 
     return {
       issuancesByMonth,
-      correctionsByPolicy: classifiedA.correctionsByPolicy,
+      observedIssuances: { months: [...recordedMonths.values()].sort((a, b) => a.month.localeCompare(b.month)), undated },
+      undatedCorrections,
+      correctionsByPolicy: classifiedA.correctionsByPolicy.map(({ numeroApolice }) => {
+        const status = policyStatuses.get(numeroApolice);
+        return { correctionMonths: correctionMonthsByPolicy.get(numeroApolice) ?? [], state: status ? contractStateOf(status) : undefined, undatedCorrections: undatedByPolicy.get(numeroApolice) };
+      }),
       financialHealth,
       documentaryCollection: deriveDocumentaryCollection(
         dedupedBilling,
@@ -455,6 +548,7 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
       receiptCaptureAvailable: captureAvailable,
       repasseByMonth,
       portfolioStatus: portfolio.status,
+      portfolioPosition,
       portfolioProfile: derivePortfolioProfile(portfolioInput.map((policy, index) => ({
         ...policy,
         coverageStartMonth: startMonthByPolicy.get(policy.numeroApolice) ?? null,
@@ -480,6 +574,12 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
     };
   },
 );
+
+function recordedOperationalMonth(value: unknown) {
+  if (isCivilDate(value)) return value.slice(0, 7);
+  if (typeof value !== "string" || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return null;
+  return fortalezaDateKey(value).slice(0, 7) || null;
+}
 
 function recordFrom(value: unknown): Record<string, unknown> {
   if (value && typeof value === "object" && !Array.isArray(value)) {

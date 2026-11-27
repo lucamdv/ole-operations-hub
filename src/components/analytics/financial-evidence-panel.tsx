@@ -142,17 +142,19 @@ export function FinancialEvidencePanel({
             ))}
           </ul>
         )}
+        {!bounds.from && !bounds.to && data.receipts.paidPolicies > 0 && (
+          <p className="text-xs leading-5 text-muted-foreground">
+            Prêmio bruto confirmado em {formatInt(data.receipts.paidPolicies)} apólices ·{" "}
+            {money(data.receipts.accumulatedUsdCents)} no histórico consultado
+            {data.receipts.unallocated > 0 ? " · Inclui pagamentos sem competência comprovada" : ""}
+            {data.receipts.paymentIssues > 0 ? " · Conciliação parcial" : ""}.
+          </p>
+        )}
         {data.receipts.status !== "complete" && (
           <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
             Série {data.receipts.status === "partial" ? "parcial" : "indisponível"}.{" "}
             {formatInt(data.receipts.paymentIssues)} pendências de conciliação e{" "}
             {formatInt(data.receipts.unallocated)} sem competência original comprovada na base.
-          </p>
-        )}
-        {!bounds.from && !bounds.to && data.receipts.unallocated > 0 && (
-          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-            Acumulado confirmado incluindo pagamentos sem competência ·{" "}
-            {money(data.receipts.accumulatedUsdCents)}
           </p>
         )}
       </section>

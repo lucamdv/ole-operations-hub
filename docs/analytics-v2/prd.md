@@ -30,3 +30,5 @@ Em uma análise histórica, a situação é a que vigorava na data de referênci
 - **DP-05.** Previsão por obrigação reconciliada e elegibilidade comprovada no fechamento. Adimplentes elegíveis entram como regulares e atrasadas elegíveis entram como risco. Inadimplentes, suspensas e canceladas ficam fora. Pagamentos anuais entram integralmente na próxima renovação elegível. A expectativa inicial fica congelada. [Previsão](metodologia-previsao.md)
 
 [Rastreabilidade](rastreabilidade.md) · [Contratos de aplicação](contratos.md) · [Regras operacionais](regras-operacionais.md) · [Auditoria da Sprint 0](sprint-00.md) · [Fundação da Sprint 1](sprint-01.md)
+
+A captura prospectiva de carteira e a extensão da captura de previsão permanecem restritas a homologação e seguem o [protocolo de homologação](homologacao.md). O detalhamento de agregados usa os mesmos recortes dos painéis. A aceitação em ambiente hospedado exige verificar as três sessões existentes, o destino efetivo e as guardas de isolamento.

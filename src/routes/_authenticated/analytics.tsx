@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { BarChart3, RefreshCw } from "lucide-react";
 import { AnalyticsDashboard } from "@/components/analytics/analytics-dashboard";
 import { useAnalyticsAggregates } from "@/hooks/use-analytics";
@@ -27,13 +28,14 @@ function monthPeriod(month: string) {
 }
 
 function AnalyticsPage() {
+  const queryClient = useQueryClient();
   const { targets } = useKpiTargets();
   const { periods, setPeriods } = useAnalyticsPeriods();
   const recurrenceMonth = periods.auditMonth ?? fortalezaDateKey().slice(0, 7);
   const aggregates = useAnalyticsAggregates(targets.inadimplenciaDias);
   const operation = useOperationKpis(targets.resolucaoSlaHoras, monthPeriod(recurrenceMonth));
 
-  if (aggregates.isError || !aggregates.data) {
+  if (!aggregates.data) {
     if (aggregates.isLoading) return <AnalyticsLoading />;
     return (
       <div className="mx-auto w-full max-w-[1320px]">
@@ -65,6 +67,12 @@ function AnalyticsPage() {
       recurrenceMonth={recurrenceMonth}
       loadingRecurrence={operation.isFetching}
       refreshing={aggregates.isFetching}
+      lastUpdatedAt={aggregates.dataUpdatedAt}
+      refreshError={aggregates.isRefetchError}
+      onRefresh={() => {
+        void queryClient.invalidateQueries({ queryKey: ["analytics"] });
+        void queryClient.invalidateQueries({ queryKey: ["kpis", "operation"] });
+      }}
     />
   );
 }

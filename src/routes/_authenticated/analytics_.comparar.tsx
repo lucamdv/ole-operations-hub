@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  CopyPlus,
   Download,
   Loader2,
   Plus,
@@ -16,6 +17,7 @@ import {
   AnalyticsChartView,
   type AnalyticsChartId,
 } from "@/components/analytics/dashboard-charts";
+import { AnalyticsPanelTools } from "@/components/analytics/panel-tools";
 import { DateRangeFilter } from "@/components/analytics/date-range-filter";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,7 +30,7 @@ import {
 } from "@/components/ui/dialog";
 import { Slider } from "@/components/ui/slider";
 import { useAnalyticsAggregates } from "@/hooks/use-analytics";
-import { supportsPeriodOverride } from "@/lib/analytics/module-config";
+import { ANALYTICS_MODULES, supportsPeriodOverride } from "@/lib/analytics/module-config";
 import { useKpiTargets } from "@/hooks/use-kpi-targets";
 import { useOperationKpis } from "@/hooks/use-operation-kpis";
 import {
@@ -137,6 +139,26 @@ function ComparisonPage() {
     });
   };
 
+  const duplicateChart = (index: number) => {
+    const key = crypto.randomUUID();
+    setCharts((current) => {
+      const source = current[index];
+      if (!source) return current;
+      const readDraft =
+        !search.view && !savedViewId
+          ? (storageKey: string) => localStorage.getItem(storageKey)
+          : undefined;
+      const [snapshot] = snapshotComparisonScopes([source], user.id, readDraft);
+      if (!snapshot) return current;
+      return [
+        ...current.slice(0, index),
+        snapshot,
+        { ...snapshot, instanceKey: key, range: { ...snapshot.range } },
+        ...current.slice(index + 1),
+      ];
+    });
+  };
+
   const handleExport = async () => {
     if (!exportRef.current) return;
     const nodes = Array.from(
@@ -146,7 +168,11 @@ function ComparisonPage() {
     setExporting(true);
     try {
       const { exportChartsPdf } = await import("@/lib/analytics/export-charts");
-      await exportChartsPdf(nodes, viewName);
+      const labels = nodes.map(
+        (node) =>
+          node.closest<HTMLElement>("[data-comparison-panel]")?.dataset.comparisonScope ?? null,
+      );
+      await exportChartsPdf(nodes, viewName, labels);
       toast.success("Visualização exportada em PDF");
     } catch (error) {
       toast.error("Falha ao exportar a visualização", {
@@ -257,9 +283,21 @@ function ComparisonPage() {
             const meta = ANALYTICS_CATALOG.find((item) => item.id === chart.id)!;
             const bounds = resolveRange(chart.range);
             const showsPeriod = supportsPeriodOverride(chart.id);
+            const instance = chart.instanceKey ?? chart.id;
+            const scope = showsPeriod ? (formatRangeBadge(chart.range) ?? "Todo o período") : null;
+            const hasContractScope = ANALYTICS_MODULES[chart.id].contract !== null;
+            const hasPeer = charts.some((other, peer) => peer !== index && other.id === chart.id);
+            const findPanel = () =>
+              Array.from(
+                exportRef.current?.querySelectorAll<HTMLElement>("[data-comparison-panel]") ?? [],
+              )
+                .find((panel) => panel.dataset.comparisonPanel === instance)
+                ?.querySelector<HTMLElement>('[data-export="chart"]') ?? null;
             return (
               <div
-                key={chart.id}
+                key={instance}
+                data-comparison-panel={instance}
+                data-comparison-scope={scope ?? undefined}
                 className="min-w-0 rounded-3xl border border-border bg-surface-2/20 p-2"
               >
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-3 py-2">
@@ -269,7 +307,27 @@ function ComparisonPage() {
                       {meta.categoryLabel} · {meta.chartType}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {chart.id !== "repasse" && (
+                      <AnalyticsPanelTools
+                        title={meta.title}
+                        findPanel={findPanel}
+                        visualScope={scope}
+                      />
+                    )}
+                    {(showsPeriod || hasContractScope) && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-11"
+                        onClick={() => duplicateChart(index)}
+                        title="Comparar outro recorte deste painel"
+                        aria-label={`Duplicar ${meta.title} para comparação`}
+                      >
+                        <CopyPlus className="size-4" aria-hidden="true" />
+                      </Button>
+                    )}
                     <button
                       type="button"
                       onClick={() => moveChart(index, -1)}
@@ -350,8 +408,10 @@ function ComparisonPage() {
                       bounds={bounds}
                       loadingRecurrence={operationQuery.isFetching}
                       contractStates={chart.contractStates}
-                      onContractStatesChange={(contractStates) => updateChart(index, { contractStates })}
-                      persistComparisonDraft={!search.view && !savedViewId}
+                      onContractStatesChange={(contractStates) =>
+                        updateChart(index, { contractStates })
+                      }
+                      persistComparisonDraft={!search.view && !savedViewId && !hasPeer}
                     />
                   </div>
                 </div>

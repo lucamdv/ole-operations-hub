@@ -43,6 +43,31 @@ interface BillingSource {
   valor_total: string | number | null;
 }
 
+interface ForecastObligationEvidence {
+  keys: string[];
+  dueDate: string;
+  issuanceDate: string | null;
+  payment: { date: string | null; dueDate: string; usdCents: number } | null;
+  paymentStatus: "open" | "settled" | "indeterminate";
+  ineligible: boolean;
+  remaining: { usdCents: number; estimated: boolean } | null;
+}
+
+interface ReceiptProjectionEvidence {
+  obligations: ForecastObligationEvidence[];
+  ineligiblePolicies: Set<string>;
+}
+
+const privateForecastEvidence = new WeakMap<FinancialReadModel, ReceiptProjectionEvidence>();
+
+/** A identidade de obrigações fica vinculada à instância do servidor, fora dos agregados públicos. */
+export function receiptProjectionEvidence(evidence: FinancialReadModel) {
+  return privateForecastEvidence.get(evidence);
+}
+
+const renewalKey = (policyId: string, start: string, cadence: string) =>
+  `renewal:${policyId}:${start}:${cadence}`;
+
 function object(value: unknown): Record<string, unknown> {
   if (value && typeof value === "object" && !Array.isArray(value))
     return value as Record<string, unknown>;
@@ -264,9 +289,11 @@ export function buildFinancialReadModel(
   const cash = new Map<string, { date: string; usdCents: number; payments: number }>();
   let unallocated = 0;
   let accumulatedUsdCents = 0;
-  for (const { payment } of reconciliation.obligations) {
+  const paidPolicies = new Set<string>();
+  for (const { payment, policyId } of reconciliation.obligations) {
     if (!payment) continue;
     accumulatedUsdCents += payment.usdCents;
+    paidPolicies.add(policyId);
     if (!payment.date) {
       unallocated += 1;
       continue;
@@ -369,7 +396,7 @@ export function buildFinancialReadModel(
     agenda.set(month, bucket);
     if (expected.due && expected.premiumUsdCents !== null) {
       scheduled.push({
-        id: `renewal:${policyId}:${expected.start}`,
+        id: renewalKey(policyId, expected.start, expected.cadence),
         kind: "renewal",
         policyId,
         cadence: expected.cadence,
@@ -406,7 +433,7 @@ export function buildFinancialReadModel(
   for (const { daysOverdue } of overdue) {
     ageRanges[daysOverdue < 10 ? 0 : daysOverdue < 30 ? 1 : daysOverdue < 60 ? 2 : 3]! += 1;
   }
-  return {
+  const result = {
     asOf,
     collection: summarizeCollectionPosition(
       reconciliation,
@@ -420,6 +447,7 @@ export function buildFinancialReadModel(
     receipts: {
       days: [...cash.values()].sort((a, b) => a.date.localeCompare(b.date)),
       accumulatedUsdCents,
+      paidPolicies: paidPolicies.size,
       paymentIssues,
       unallocated,
       status: paymentIssues || unallocated ? (cash.size ? "partial" : "unavailable") : "complete",
@@ -476,6 +504,73 @@ export function buildFinancialReadModel(
       unresolvedBillingRows: remaining.size,
     },
   } as const;
+
+  const byId = new Map(records.map((record) => [record.id, record]));
+  const current = new Map(positions[0]!.forecast.items.map((item) => [item.id, item]));
+  const obligations: ForecastObligationEvidence[] = [];
+  for (const obligation of reconciliation.obligations) {
+    const { policyId, dueDate, payment, paymentStatus, terminated } = obligation;
+    const keys: string[] = [];
+    const periods = new Set<string>();
+    for (const id of obligation.documentaryIds) {
+      const documentary = byId.get(id);
+      if (!documentary) continue;
+      const { documentId, installmentNumber } = documentary;
+      keys.push(`billing:${documentId}:${installmentNumber}`);
+      const doc = docs.get(documentId);
+      const observation = readBillingSchedule(doc?.source);
+      if (
+        observation.period?.source === "description" &&
+        observation.emissionDate &&
+        observation.emissionDate <= asOf &&
+        singleInstallment(doc?.proposal) === installmentNumber
+      ) {
+        periods.add(renewalKey(policyId, observation.period.start, observation.period.cadence));
+      }
+    }
+    if (periods.size === 1) keys.push(...periods);
+    const candidate = current.get(obligation.id);
+    const paidDocument = payment ? byId.get(payment.evidenceId) : undefined;
+    const baseId = documentLineageId(policyId, "000000");
+    const issuanceDate = readBillingSchedule(baseId ? docs.get(baseId)?.source : null).emissionDate;
+    obligations.push({
+      keys,
+      dueDate,
+      issuanceDate,
+      payment:
+        payment && paidDocument
+          ? { date: payment.date, dueDate: paidDocument.dueDate, usdCents: payment.usdCents }
+          : null,
+      paymentStatus,
+      ineligible: terminated || canStillPay(policyStatuses.get(policyId)) === false,
+      remaining:
+        candidate?.classification === "regular" || candidate?.classification === "risk"
+          ? { usdCents: candidate.amountUsdCents, estimated: false }
+          : null,
+    });
+  }
+  for (const candidate of current.values()) {
+    if (candidate.kind !== "renewal") continue;
+    obligations.push({
+      keys: [candidate.id],
+      dueDate: candidate.date,
+      issuanceDate: null,
+      payment: null,
+      paymentStatus: "open",
+      ineligible: candidate.classification === "excluded",
+      remaining:
+        candidate.classification === "regular" || candidate.classification === "risk"
+          ? { usdCents: candidate.amountUsdCents, estimated: true }
+          : null,
+    });
+  }
+  privateForecastEvidence.set(result, {
+    obligations,
+    ineligiblePolicies: new Set(
+      [...policyStatuses].filter(([, status]) => canStillPay(status) === false).map(([id]) => id),
+    ),
+  });
+  return result;
 }
 
 export type FinancialReadModel = ReturnType<typeof buildFinancialReadModel>;

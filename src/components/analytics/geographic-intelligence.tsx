@@ -1,7 +1,16 @@
-import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, ChevronDown, ChevronRight, MapPin, Search } from "lucide-react";
-import { useId, useMemo, useRef, useState } from "react";
-import { GeographicMap, type GeographicShape } from "./geographic-map";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import {
+  ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
+  MapPin,
+  Maximize,
+  Minimize,
+  Search,
+} from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { AnalyticsDataTable } from "./analytics-data-table";
+import { GeographicMap } from "./geographic-map";
 import type { PortfolioState } from "@/lib/analytics/contract-scope";
 import {
   GEOGRAPHIC_METRICS,
@@ -19,6 +28,11 @@ import {
   normalizeGeographicName,
   type GeographicTerritory,
 } from "@/lib/analytics/geography-catalog";
+import {
+  municipalContextBounds,
+  shapesInBounds,
+  type GeographicShape,
+} from "@/lib/analytics/geography-viewport";
 import "./geographic-intelligence.css";
 
 const MESH_SOURCE = "https://servicodados.ibge.gov.br/api/docs/malhas?versao=4";
@@ -33,6 +47,7 @@ const percent = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFracti
 const compact = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
 const stateList = Object.values(geographicStates);
 const cityList = Object.values(geographicMunicipalities);
+const EMPTY_SHAPES: GeographicShape[] = [];
 const searchIndex = [...stateList, ...cityList].map((region) => ({
   region,
   name: normalizeGeographicName(region.name),
@@ -79,9 +94,16 @@ export function GeographicIntelligence({
     city: null,
   });
   const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [selectedResult, setSelectedResult] = useState(-1);
   const [showAll, setShowAll] = useState(false);
-  const locationTitle = useRef<HTMLHeadingElement>(null);
+  const [fullscreen, setFullscreen] = useState<"native" | "overlay" | null>(null);
+  const mapSection = useRef<HTMLDivElement>(null);
+  const fullscreenButton = useRef<HTMLButtonElement>(null);
+  const locationCrumb = useRef<HTMLSpanElement>(null);
+  const focusLocation = useRef(false);
   const searchId = useId();
+  const resultsId = useId();
   const metricId = useId();
   const rankingTitleId = useId();
   const nationalMesh = useQuery(meshQuery("BR"));
@@ -97,15 +119,52 @@ export function GeographicIntelligence({
   const available = isPublishedGeographicMetric(metric);
   const nationalBounds = nationalMesh.data?.find(([code]) => code === currentState?.code);
   const cityBounds = municipalMesh.data?.find(([code]) => code === currentCity?.code);
+  const contextBounds = cityBounds && municipalContextBounds(cityBounds[2]);
+  const neighboringStates = contextBounds
+    ? shapesInBounds(nationalMesh.data ?? EMPTY_SHAPES, contextBounds)
+    : EMPTY_SHAPES;
+  const neighboringMeshes = useQueries({
+    queries: neighboringStates
+      .filter(([code]) => code !== currentState?.code)
+      .map(([code]) => meshQuery(code)),
+  });
+  const mapShapes = contextBounds
+    ? shapesInBounds(
+        [
+          ...(municipalMesh.data ?? EMPTY_SHAPES),
+          ...neighboringMeshes.flatMap((mesh) => mesh.data ?? EMPTY_SHAPES),
+        ],
+        contextBounds,
+      )
+    : currentState
+      ? (municipalMesh.data ?? EMPTY_SHAPES)
+      : (nationalMesh.data ?? EMPTY_SHAPES);
+  const mapBackground = contextBounds
+    ? neighboringStates
+    : currentState
+      ? (nationalMesh.data ?? EMPTY_SHAPES)
+      : EMPTY_SHAPES;
+  const nearbyMunicipalities = cityBounds
+    ? mapShapes
+        .filter(([code]) => code !== currentCity?.code && geographicMunicipalities[code])
+        .map(([code, , , [x, y]]) => ({
+          ...geographicMunicipalities[code],
+          distance: Math.hypot(x - cityBounds[3][0], y - cityBounds[3][1]),
+        }))
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, 4)
+    : [];
 
   const territories = useMemo(() => {
     if (!location.state) return geographicStates;
+    if (location.city) return { [location.city]: geographicMunicipalities[location.city] };
     return Object.fromEntries(
       cityList
         .filter(({ code }) => code.startsWith(location.state!))
         .map((city) => [city.code, city]),
     );
-  }, [location.state]);
+  }, [location.city, location.state]);
+  const mapTerritories = currentCity ? geographicMunicipalities : territories;
 
   const values = useMemo(
     () =>
@@ -124,33 +183,93 @@ export function GeographicIntelligence({
     })
     .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name, "pt-BR"));
   const maximum = ranked[0]?.value ?? 0;
-  const search = normalizeGeographicName(query);
-  const results = search
-    ? searchIndex
-        .filter(
-          ({ name, abbreviation, region }) =>
-            name.includes(search) ||
-            name.concat(" ", abbreviation).includes(search) ||
-            (region.code.length === 2 && abbreviation === search),
-        )
-        .sort(
-          (a, b) =>
-            Number(!a.name.startsWith(search)) - Number(!b.name.startsWith(search)) ||
-            a.region.code.length - b.region.code.length ||
-            a.region.name.localeCompare(b.region.name, "pt-BR"),
-        )
-        .slice(0, 8)
-    : [];
+  const search = normalizeGeographicName(query.replace(/[-,/]+/g, " "));
+  const results =
+    searchOpen && search
+      ? searchIndex
+          .filter(
+            ({ name, abbreviation, region }) =>
+              name.includes(search) ||
+              name.concat(" ", abbreviation) === search ||
+              abbreviation.concat(" ", name) === search ||
+              region.code === search ||
+              (region.code.length === 2 && abbreviation === search),
+          )
+          .sort(
+            (a, b) =>
+              Number(
+                b.name === search ||
+                  b.region.code === search ||
+                  (b.region.code.length === 2 && b.abbreviation === search),
+              ) -
+                Number(
+                  a.name === search ||
+                    a.region.code === search ||
+                    (a.region.code.length === 2 && a.abbreviation === search),
+                ) ||
+              Number(!a.name.startsWith(search)) - Number(!b.name.startsWith(search)) ||
+              a.region.code.length - b.region.code.length ||
+              a.region.name.localeCompare(b.region.name, "pt-BR"),
+          )
+          .slice(0, 8)
+      : [];
   const population =
     currentCity?.population ?? currentState?.population ?? GEOGRAPHIC_BRAZIL_POPULATION;
-  const focusValue = currentCity ? (values[currentCity.code] ?? null) : null;
   const noScope = !contractStates.length && metric !== "population";
+  const scopeCode = currentCity?.code ?? currentState?.code;
+  const focusValue = scopeCode
+    ? readGeographicMetric(aggregates, scopeCode, metric, contractStates)
+    : null;
+  const resultIndex = Math.min(selectedResult, results.length - 1);
+  const expanded = Boolean(searchOpen && search && results.length);
+
+  useEffect(() => {
+    if (!focusLocation.current) return;
+    focusLocation.current = false;
+    locationCrumb.current?.focus({ preventScroll: true });
+  }, [location]);
+
+  useEffect(() => {
+    const sync = () => {
+      if (document.fullscreenElement === mapSection.current) setFullscreen("native");
+      else setFullscreen((mode) => (mode === "native" ? null : mode));
+    };
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+
+  useEffect(() => {
+    if (fullscreen !== "overlay") return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [fullscreen]);
+
+  async function toggleFullscreen() {
+    if (fullscreen === "native") {
+      if (document.fullscreenElement === mapSection.current) await document.exitFullscreen();
+    } else if (fullscreen === "overlay") {
+      setFullscreen(null);
+    } else {
+      try {
+        await mapSection.current?.requestFullscreen();
+        if (document.fullscreenElement !== mapSection.current) setFullscreen("overlay");
+      } catch {
+        setFullscreen("overlay");
+      }
+    }
+    fullscreenButton.current?.focus({ preventScroll: true });
+  }
 
   function navigate(state: string | null, city: string | null = null) {
+    focusLocation.current = true;
     setLocation({ state, city });
     setQuery("");
+    setSearchOpen(false);
+    setSelectedResult(-1);
     setShowAll(false);
-    locationTitle.current?.focus();
   }
 
   function showRegion(code: string) {
@@ -163,10 +282,29 @@ export function GeographicIntelligence({
   else if (noScope) message = "Selecione ao menos uma situação contratual.";
   else if (metric !== "population" && !aggregates)
     message = "A posição da carteira está indisponível.";
-  else if (ranked.length === 0) message = "Nenhum território com valor publicável neste recorte.";
+  else if (ranked.length === 0)
+    message = "Sem valor publicável no recorte. Dados ausentes e protegidos têm a mesma indicação.";
 
   const labelValue = (value: number | null) => valueLabel(metric, value);
-  const useNationalFallback = Boolean(currentState && !municipalMesh.data);
+  const metricLabel = GEOGRAPHIC_METRICS[metric].label;
+  const format = GEOGRAPHIC_METRICS[metric].format;
+  const exportRows = currentCity
+    ? [
+        {
+          name: currentCity.name,
+          value: focusValue ?? (metric === "population" ? population : null),
+        },
+      ]
+    : ranked.slice(0, showAll ? undefined : 7);
+  const publicRows = exportRows.flatMap(({ name, value }) =>
+    value === null
+      ? []
+      : [[name, format === "usd" ? value / 100 : format === "percent" ? value * 100 : value]],
+  );
+  const hasUnavailable = Object.values(values).some((value) => value === null);
+  const selectedTerritory = currentCity
+    ? `${territoryName}, ${geographicStates[currentCity.code.slice(0, 2)].abbreviation}`
+    : territoryName;
 
   return (
     <div className="geo-intelligence" data-geographic-intelligence>
@@ -198,36 +336,73 @@ export function GeographicIntelligence({
             <input
               id={searchId}
               type="search"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={expanded}
+              aria-controls={expanded ? resultsId : undefined}
+              aria-activedescendant={
+                expanded && resultIndex >= 0 ? `${resultsId}-${resultIndex}` : undefined
+              }
               placeholder="Buscar estado ou município"
               autoComplete="off"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onFocus={() => setSearchOpen(true)}
+              onBlur={() => setSearchOpen(false)}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setSelectedResult(-1);
+                setSearchOpen(true);
+              }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && results[0]) {
+                if (event.key === "Enter" && results[Math.max(0, resultIndex)]) {
                   event.preventDefault();
-                  showRegion(results[0].region.code);
+                  showRegion(results[Math.max(0, resultIndex)].region.code);
                 }
-                if (event.key === "Escape" && query) {
+                if (event.key === "Escape" && searchOpen) {
+                  event.preventDefault();
                   event.stopPropagation();
-                  setQuery("");
+                  setSearchOpen(false);
+                  setSelectedResult(-1);
+                }
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                  event.preventDefault();
+                  if (!expanded) {
+                    setSearchOpen(true);
+                    setSelectedResult(0);
+                  } else {
+                    const step = event.key === "ArrowDown" ? 1 : -1;
+                    const next =
+                      resultIndex < 0 && step < 0
+                        ? results.length - 1
+                        : (resultIndex + step + results.length) % results.length;
+                    setSelectedResult(next);
+                    document
+                      .getElementById(`${resultsId}-${next}`)
+                      ?.scrollIntoView({ block: "nearest" });
+                  }
                 }
               }}
             />
           </div>
-          {search && (
+          {searchOpen && search && (
             <div className="geo-search-results" aria-label="Resultados da busca">
               {results.length === 0 ? (
                 <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
                   Nenhum território encontrado.
                 </p>
               ) : (
-                <ul>
-                  {results.map(({ region, abbreviation }) => (
-                    <li key={region.code}>
-                      <button type="button" onClick={() => showRegion(region.code)}>
-                        <span>{region.name}</span>
-                        <span className="text-xs text-muted-foreground">{abbreviation}</span>
-                      </button>
+                <ul id={resultsId} role="listbox" aria-label="Territórios encontrados">
+                  {results.map(({ region, abbreviation }, index) => (
+                    <li
+                      id={`${resultsId}-${index}`}
+                      key={region.code}
+                      role="option"
+                      aria-selected={resultIndex === index}
+                      onPointerDown={(event) => event.preventDefault()}
+                      onClick={() => showRegion(region.code)}
+                    >
+                      <span>{region.name}</span>
+                      <span className="text-xs text-muted-foreground">{abbreviation}</span>
                     </li>
                   ))}
                 </ul>
@@ -237,49 +412,101 @@ export function GeographicIntelligence({
         </div>
       </div>
 
-      <div className="geo-intelligence-main">
-        <div className="geo-map">
-          <nav className="geo-breadcrumb" aria-label="Navegação territorial">
-            {currentState ? (
-              <button type="button" onClick={() => navigate(null)}>
-                Brasil
-              </button>
-            ) : (
-              <span aria-current="location">Brasil</span>
-            )}
-            {currentState && (
-              <>
-                <ChevronRight aria-hidden="true" className="size-3.5" />
-                {currentCity ? (
-                  <button type="button" onClick={() => navigate(currentState.code)}>
-                    {currentState.name}
-                  </button>
-                ) : (
-                  <span aria-current="location">{currentState.name}</span>
-                )}
-              </>
-            )}
-            {currentCity && (
-              <>
-                <ChevronRight aria-hidden="true" className="size-3.5" />
-                <span aria-current="location">{currentCity.name}</span>
-              </>
-            )}
-          </nav>
+      <div
+        ref={mapSection}
+        className="geo-intelligence-main"
+        data-geo-fullscreen={fullscreen ?? undefined}
+        role={fullscreen ? "dialog" : undefined}
+        aria-modal={fullscreen ? true : undefined}
+        aria-label={fullscreen ? "Inteligência Geográfica em tela cheia" : undefined}
+        onKeyDown={(event) => {
+          if (fullscreen !== "overlay") return;
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            void toggleFullscreen();
+          }
+          if (event.key === "Tab") {
+            const focusable = Array.from(
+              event.currentTarget.querySelectorAll<HTMLElement | SVGElement>(
+                "button:not(:disabled), summary, [tabindex='0']",
+              ),
+            ).filter((element) => element.getClientRects().length > 0);
+            const first = focusable[0];
+            const last = focusable.at(-1);
+            if (!event.shiftKey && document.activeElement === last) {
+              event.preventDefault();
+              first?.focus();
+            } else if (event.shiftKey && document.activeElement === first) {
+              event.preventDefault();
+              last?.focus();
+            }
+          }
+        }}
+      >
+        <div
+          className="geo-map"
+          data-geo-level={currentCity ? "municipality" : currentState ? "state" : "country"}
+        >
+          <div className="geo-map-header">
+            <nav className="geo-breadcrumb" aria-label="Navegação territorial">
+              {currentState ? (
+                <button type="button" onClick={() => navigate(null)}>
+                  Brasil
+                </button>
+              ) : (
+                <span ref={locationCrumb} tabIndex={-1} aria-current="location">
+                  Brasil
+                </span>
+              )}
+              {currentState && (
+                <>
+                  <ChevronRight aria-hidden="true" className="size-3.5" />
+                  {currentCity ? (
+                    <button type="button" onClick={() => navigate(currentState.code)}>
+                      {currentState.name}
+                    </button>
+                  ) : (
+                    <span ref={locationCrumb} tabIndex={-1} aria-current="location">
+                      {currentState.name}
+                    </span>
+                  )}
+                </>
+              )}
+              {currentCity && (
+                <>
+                  <ChevronRight aria-hidden="true" className="size-3.5" />
+                  <span ref={locationCrumb} tabIndex={-1} aria-current="location">
+                    {currentCity.name}
+                  </span>
+                </>
+              )}
+            </nav>
+            <button
+              ref={fullscreenButton}
+              type="button"
+              className="geo-fullscreen-button"
+              title={fullscreen ? "Sair da tela cheia" : "Abrir tela cheia"}
+              aria-label={fullscreen ? "Sair da tela cheia" : "Abrir tela cheia"}
+              onClick={() => void toggleFullscreen()}
+            >
+              {fullscreen ? (
+                <Minimize aria-hidden="true" className="size-4" />
+              ) : (
+                <Maximize aria-hidden="true" className="size-4" />
+              )}
+            </button>
+          </div>
           <GeographicMap
+            key={currentCity?.code ?? currentState?.code ?? "BR"}
             levelKey={currentCity?.code ?? currentState?.code ?? "BR"}
-            shapes={useNationalFallback ? (nationalMesh.data ?? []) : (activeMesh.data ?? [])}
+            shapes={mapShapes}
+            backgroundShapes={mapBackground}
             scopeShape={cityBounds ?? nationalBounds}
             cityCode={currentCity?.code ?? null}
-            territories={useNationalFallback ? {} : territories}
-            values={useNationalFallback ? {} : values}
+            territories={mapTerritories}
+            values={values}
             maximum={maximum}
-            location={territoryName}
-            viewDescription={
-              currentCity
-                ? "Limite municipal."
-                : "Use as setas para explorar e Enter para selecionar um território."
-            }
+            location={selectedTerritory}
             valueLabel={labelValue}
             onDrill={showRegion}
           />
@@ -296,22 +523,51 @@ export function GeographicIntelligence({
               </button>
             </div>
           )}
-          <div className="geo-map-legend">
-            {maximum > 0 && (
-              <div className="geo-scale" aria-label={`Escala de zero a ${labelValue(maximum)}`}>
+          <div className="geo-map-legend" aria-label="Legenda do mapa">
+            {!currentCity && maximum > 0 && (
+              <div
+                className="geo-scale"
+                aria-label={`${metricLabel}, de zero a ${labelValue(maximum)}`}
+              >
                 <span className="tabular-nums">{valueLabel(metric, 0, true)}</span>
                 <div className="geo-scale-swatches" aria-hidden="true">
                   {[1, 2, 3, 4, 5].map((level) => (
-                    <span key={level} style={{ backgroundColor: `var(--geo-fill-${level})` }} />
+                    <span
+                      key={level}
+                      title={`Até ${labelValue((level / 5) ** 2 * maximum)}`}
+                      style={{ backgroundColor: `var(--geo-fill-${level})` }}
+                    />
                   ))}
                 </div>
-                <span className="tabular-nums">{valueLabel(metric, maximum, true)}</span>
+                <span className="tabular-nums" title={labelValue(maximum)}>
+                  {valueLabel(metric, maximum, true)}
+                </span>
               </div>
             )}
-            <span className="geo-unavailable-key">
-              <span aria-hidden="true" />
-              Dados indisponíveis
-            </span>
+            {!currentCity && maximum === 0 && ranked.length > 0 && (
+              <span className="geo-zero-key">
+                <span aria-hidden="true" />
+                {labelValue(0)}
+              </span>
+            )}
+            {currentCity && (
+              <>
+                <span className="geo-selected-key">
+                  <span aria-hidden="true" data-unavailable={focusValue === null || undefined} />
+                  Município selecionado
+                </span>
+                <span className="geo-neighbor-key">
+                  <span aria-hidden="true" />
+                  Limites vizinhos
+                </span>
+              </>
+            )}
+            {hasUnavailable && (
+              <span className="geo-unavailable-key">
+                <span aria-hidden="true" />
+                Dados indisponíveis
+              </span>
+            )}
           </div>
         </div>
 
@@ -320,9 +576,12 @@ export function GeographicIntelligence({
             <p className="geo-location-level">
               {currentCity ? "Município" : currentState ? "Unidade federativa" : "País"}
             </p>
-            <h3 ref={locationTitle} tabIndex={-1} className="geo-location-title">
-              {territoryName}
-            </h3>
+            <h3 className="geo-location-title">{territoryName}</h3>
+            {currentCity && (
+              <p className="geo-municipal-id">
+                {currentState?.name} · IBGE {currentCity.code}
+              </p>
+            )}
             <p className="geo-population">
               <span className="tabular-nums">
                 {population === null ? "—" : int.format(population)}
@@ -333,6 +592,14 @@ export function GeographicIntelligence({
               </span>
             </p>
           </div>
+          {scopeCode && metric !== "population" && (
+            <dl className="geo-territory-indicator">
+              <dt>{metricLabel}</dt>
+              <dd className="tabular-nums" data-unavailable={focusValue === null || undefined}>
+                {labelValue(focusValue)}
+              </dd>
+            </dl>
+          )}
           {message && (
             <p className="geo-panel-message" role="status">
               {message}
@@ -340,14 +607,31 @@ export function GeographicIntelligence({
           )}
           {currentCity ? (
             <div className="geo-city-context">
-              <p className="text-xs font-medium text-muted-foreground">
-                {GEOGRAPHIC_METRICS[metric].label}
+              <p className="geo-resolution">
+                A perspectiva é municipal. A distribuição por áreas do município exige uma fonte
+                agregada validada.
               </p>
-              <p className="mt-1 text-sm font-semibold tabular-nums">{labelValue(focusValue)}</p>
-              <p className="mt-4 text-xs leading-5 text-muted-foreground">
-                Mapa de calor indisponível. O detalhamento por área depende de uma fonte agregada
-                validada.
-              </p>
+              {nearbyMunicipalities.length > 0 && (
+                <div className="geo-nearby">
+                  <p>Municípios próximos</p>
+                  <ul>
+                    {nearbyMunicipalities.map(({ code, name }) => (
+                      <li key={code}>
+                        <button type="button" onClick={() => showRegion(code)}>
+                          <span>{name}</span>
+                          <span>{geographicStates[code.slice(0, 2)].abbreviation}</span>
+                          <ChevronRight aria-hidden="true" className="size-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {neighboringMeshes.some((mesh) => mesh.isError) && (
+                <p className="geo-panel-message" role="status">
+                  Alguns limites de UFs próximas estão indisponíveis.
+                </p>
+              )}
             </div>
           ) : (
             <details className="geo-ranking group" open>
@@ -402,6 +686,25 @@ export function GeographicIntelligence({
         </aside>
       </div>
 
+      {publicRows.length > 0 && (
+        <AnalyticsDataTable
+          table={{
+            title: "Indicadores geográficos",
+            scope: [
+              selectedTerritory,
+              metric === "population" ? "Estimativa do IBGE" : contractStates.join(", "),
+              ...(metric !== "population" && aggregates
+                ? ["Posição em " + asDate(aggregates.referenceDate)]
+                : []),
+            ],
+            columns: [
+              "Território",
+              metricLabel + (format === "usd" ? " (USD)" : format === "percent" ? " (%)" : ""),
+            ],
+            rows: publicRows,
+          }}
+        />
+      )}
       <div className="geo-footer">
         <details className="group">
           <summary className="geo-methodology">

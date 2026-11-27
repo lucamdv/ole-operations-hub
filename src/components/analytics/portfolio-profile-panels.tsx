@@ -13,6 +13,7 @@ import {
   type ProfessionLimit,
 } from "@/lib/analytics/portfolio-profile-summary";
 import { formatInt } from "@/lib/format";
+import { AnalyticsDataTable } from "./analytics-data-table";
 
 interface ScopeProps {
   profile: PortfolioProfile;
@@ -126,6 +127,13 @@ const STATUS_STYLE: Record<PortfolioState, { label: string; color: string }> = {
 
 export function PortfolioStatusContent({ profile, states, settingsKey }: ScopeProps) {
   const [coverage, setCoverage] = useCoverage(profile, settingsKey);
+  const scope = [
+    states.length
+      ? states.map((state) => STATUS_STYLE[state].label).join(", ")
+      : "Sem situações selecionadas",
+    profile.coverages.find(({ id }) => id === coverage)?.label ?? "Todas as coberturas",
+    "Posição em " + profile.referenceDate,
+  ];
   const { rows, total } = summarizePortfolioStatus(profile, states, coverage || null);
 
   return (
@@ -145,6 +153,18 @@ export function PortfolioStatusContent({ profile, states, settingsKey }: ScopePr
         <CoverageField profile={profile} value={coverage} onChange={setCoverage} />
       </div>
 
+      <AnalyticsDataTable
+        table={{
+          title: "Situação das apólices",
+          scope,
+          columns: ["Situação", "Apólices", "Participação (%)"],
+          rows: rows.map(({ state, count, share }) => [
+            STATUS_STYLE[state].label,
+            count,
+            share * 100,
+          ]),
+        }}
+      />
       {total > 0 ? (
         <>
           <div className="flex h-3 overflow-hidden rounded-full bg-muted" aria-hidden="true">
@@ -225,6 +245,15 @@ export function PortfolioAgeContent({ profile, states, settingsKey }: ScopeProps
     AGE_RANGES.find(({ key }) => key === ageRange)?.range,
   );
   const percentage = unit === "share";
+  const scope = [
+    states.length
+      ? states.map((state) => STATUS_STYLE[state].label).join(", ")
+      : "Sem situações selecionadas",
+    profile.coverages.find(({ id }) => id === coverage)?.label ?? "Todas as coberturas",
+    AGE_RANGES.find(({ key }) => key === ageRange)?.label ?? "Todas as idades",
+    "Posição em " + profile.referenceDate,
+    `${visible} na faixa · ${known} com idade de ${total} apólices`,
+  ];
 
   return (
     <div className="space-y-3">
@@ -276,6 +305,17 @@ export function PortfolioAgeContent({ profile, states, settingsKey }: ScopeProps
         {ageRange !== "all" && (
           <p className={captionClass}>{formatInt(visible)} na faixa selecionada</p>
         )}
+        <AnalyticsDataTable
+          table={{
+            title: "Idade por apólice",
+            scope,
+            columns: ["Faixa etária", percentage ? "Participação (%)" : "Apólices"],
+            rows: buckets.map(({ label, count, share }) => [
+              label,
+              percentage ? share * 100 : count,
+            ]),
+          }}
+        />
         {mean !== null && (
           <p className="text-xs">
             Média <strong className="font-semibold tabular-nums">{years.format(mean)} anos</strong>
@@ -456,6 +496,22 @@ export function PortfolioProfessionsPanel({
         )}
       </div>
 
+      <AnalyticsDataTable
+        table={{
+          title: "Distribuição de profissões",
+          scope: [
+            states.length
+              ? states.map((state) => STATUS_STYLE[state].label).join(", ")
+              : "Sem situações selecionadas",
+            profile.coverages.find(({ id }) => id === coverage)?.label ?? "Todas as coberturas",
+            `Início de vigência · ${bounds?.from ?? "sem início"} a ${bounds?.to ?? "sem fim"}`,
+            query ? "Resultado da busca" : "Sem busca",
+            `Base de ${summary.total} apólices`,
+          ],
+          columns: ["Ocupação", "Apólices", "Participação (%)"],
+          rows: rows.map(({ label, count, share }) => [label, count, share * 100]),
+        }}
+      />
       {rows.length > 0 ? (
         <>
           <ol className="space-y-2.5" aria-label="Ranking por ocupação">

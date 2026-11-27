@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildFinancialReadModel } from "../src/lib/analytics/financial-read-model.ts";
+import * as forecastStore from "../src/lib/analytics/receipt-forecast-store.server.ts";
 
 const policy = "123456789012345678901234000000";
 const principal = (cents = 100) => ({
@@ -57,6 +58,222 @@ const options = {
   policyStatuses: new Map([[policy, "PAGA"]]),
 };
 const policies = [{ numero_apolice: policy, proposta: principal() }];
+
+test("congela a expectativa integral e projeta fechamento apenas da população comparável", () => {
+  const { compareReceiptForecastMonths, prepareInitialReceiptForecast } = forecastStore;
+  assert.equal(typeof prepareInitialReceiptForecast, "function");
+  const newPolicy = "223456789012345678901234000000";
+  const suspended = "323456789012345678901234000000";
+  const changed = "423456789012345678901234000000";
+  const state = (asOf, entries) => ({ ...options, asOf, policyStatuses: new Map(entries) });
+  const initialPolicies = [
+    ...policies,
+    { numero_apolice: suspended, proposta: principal() },
+    { numero_apolice: changed, proposta: principal() },
+  ];
+  const initialBilling = [
+    billing("000000", "Total", "2026-11-02T13:00:00Z"),
+    billing("000000", "Aberta", null, { id: "suspended", numero_apolice: suspended }),
+    billing("000000", "Aberta", null, { id: "changed", numero_apolice: changed }),
+  ];
+  const initial = prepareInitialReceiptForecast(
+    buildFinancialReadModel(
+      initialPolicies,
+      [],
+      initialBilling,
+      state("2026-11-03", [
+        [policy, "PAGA"],
+        [suspended, "ABERTA"],
+        [changed, "ABERTA"],
+      ]),
+    ),
+    10,
+  );
+  assert.equal(initial.usdCents, 30000);
+  const current = buildFinancialReadModel(
+    [
+      ...initialPolicies,
+      { numero_apolice: newPolicy, proposta: { ...principal(), data_emissao: "2026-11-05" } },
+    ],
+    [],
+    [
+      ...initialBilling,
+      billing("000000", "Total", "2026-11-07T13:00:00Z", { id: "new", numero_apolice: newPolicy }),
+    ],
+    state("2026-11-10", [
+      [policy, "PAGA"],
+      [suspended, "SUSPENSA"],
+      [changed, "ABERTA"],
+      [newPolicy, "PAGA"],
+    ]),
+  );
+  const row = compareReceiptForecastMonths(current, [initial], 10).find(
+    ({ month }) => month === "2026-11",
+  );
+  assert.equal(current.receipts.paidPolicies, 2);
+  assert.equal(row.initial.usdCents, 30000);
+  assert.equal(row.revised.usdCents, 20000);
+  assert.equal(row.remaining.usdCents, 10000);
+  assert.equal(row.realized.usdCents, 20000);
+  assert.equal(row.cohort.realizedUsdCents, 10000);
+  assert.equal(row.cohort.newContractUsdCents, 10000);
+  assert.equal(row.cohort.lostEligibilityUsdCents, 10000);
+  assert.deepEqual(
+    row.curve.find(({ date }) => date === "2026-11-10"),
+    {
+      date: "2026-11-10",
+      initialUsdCents: 10000,
+      revisedUsdCents: 10000,
+      realizedUsdCents: 10000,
+    },
+  );
+  assert.deepEqual(
+    row.curve.find(({ date }) => date === "2026-11-20"),
+    {
+      date: "2026-11-20",
+      initialUsdCents: 30000,
+      revisedUsdCents: 20000,
+      realizedUsdCents: null,
+    },
+  );
+  assert.equal(JSON.stringify(row).includes(suspended), false);
+  assert.equal(JSON.stringify(row).includes("billing-000000"), false);
+  assert.equal(JSON.stringify(row).includes('"population":'), false);
+});
+
+test("liga a renovação projetada à fatura emitida pela cobertura comprovada", () => {
+  const invoice = (seq, start, end) => ({
+    numero_apolice: policy,
+    numero_endosso: seq,
+    proposta: {
+      endosso_A: {
+        data_emissao: `${start}T10:00:00-03:00`,
+        proposta_endosso_A: {
+          descricao_motivo_endosso: `Fatura mensal de [${start}] até [${end}].`,
+          proposta: principal(),
+        },
+      },
+    },
+  });
+  const previousDocs = [
+    invoice("000001", "2026-09-05", "2026-10-05"),
+    invoice("000002", "2026-10-05", "2026-11-05"),
+  ];
+  const previousBills = [
+    billing("000001", "Total", "2026-09-06T12:00:00Z", { data_vencimento: "2026-09-06" }),
+    billing("000002", "Total", "2026-10-06T12:00:00Z", { data_vencimento: "2026-10-06" }),
+  ];
+  const initial = forecastStore.prepareInitialReceiptForecast(
+    buildFinancialReadModel(policies, previousDocs, previousBills, {
+      ...options,
+      asOf: "2026-11-01",
+    }),
+    10,
+  );
+  assert.equal(initial.estimatedUsdCents, 10000);
+  const current = buildFinancialReadModel(
+    policies,
+    [...previousDocs, invoice("000003", "2026-11-05", "2026-12-05")],
+    [
+      ...previousBills,
+      billing("000003", "Total", "2026-11-06T12:00:00Z", { data_vencimento: "2026-11-06" }),
+    ],
+    { ...options, asOf: "2026-11-07" },
+  );
+  const currentMonth = ({ month }) => month === "2026-11";
+  const row = forecastStore.compareReceiptForecastMonths(current, [initial], 10).find(currentMonth);
+  assert.equal(row.cohort.realizedUsdCents, 10000);
+  assert.equal(row.revised.usdCents, 10000);
+  assert.equal(row.cohort.closureDeviationUsdCents, 0);
+  const changedThreshold = forecastStore
+    .compareReceiptForecastMonths(current, [initial], 15)
+    .find(currentMonth);
+  assert.equal(changedThreshold.revised, null);
+  assert.equal(changedThreshold.cohort.realizedUsdCents, 10000);
+  assert.equal(changedThreshold.cohort.lostEligibilityUsdCents, null);
+});
+
+test("separa recuperação, preserva vencimento corrigido e distingue desaparecimento de perda", () => {
+  const other = "223456789012345678901234000000";
+  const missing = "323456789012345678901234000000";
+  const sourcePolicies = [
+    ...policies,
+    { numero_apolice: other, proposta: principal() },
+    { numero_apolice: missing, proposta: principal() },
+  ];
+  const policyStatuses = new Map([
+    [policy, "ABERTA"],
+    [other, "ABERTA"],
+    [missing, "ABERTA"],
+  ]);
+  const recovered = billing("000000", "Aberta", null, {
+    id: "recovered",
+    numero_apolice: other,
+    data_vencimento: "2026-10-30",
+  });
+  const initialOpen = billing("000000", "Aberta", null);
+  const baseline = forecastStore.prepareInitialReceiptForecast(
+    buildFinancialReadModel(
+      sourcePolicies,
+      [],
+      [
+        initialOpen,
+        recovered,
+        billing("000000", "Aberta", null, { id: "missing", numero_apolice: missing }),
+      ],
+      { ...options, asOf: "2026-11-01", policyStatuses },
+    ),
+    10,
+  );
+  assert.equal(baseline.usdCents, 30000);
+  const successor = replacement("000002", "000000");
+  successor.proposta.endosso_A.proposta_endosso_A.proposta = principal(135);
+  const current = buildFinancialReadModel(
+    sourcePolicies,
+    [cancellation("000001", "000000"), successor],
+    [
+      { ...initialOpen, situacao_emissao: "Cancelada" },
+      billing("000002", "Aberta", null, { data_vencimento: "2026-11-24", valor_total: 135 }),
+      { ...recovered, status_pagamento: "Total", data_quitacao: "2026-11-06T12:00:00Z" },
+    ],
+    { ...options, asOf: "2026-11-07", policyStatuses },
+  );
+  const row = forecastStore
+    .compareReceiptForecastMonths(current, [baseline], 10)
+    .find(({ month }) => month === "2026-11");
+  assert.equal(row.revised.usdCents, 23500);
+  assert.equal(row.revised.status, "partial");
+  assert.equal(row.cohort.unresolvedCount, 1);
+  assert.equal(row.cohort.lostEligibilityUsdCents, 0);
+  assert.equal(row.cohort.recoveryUsdCents, 10000);
+  assert.equal(row.cohort.initialUndatedUsdCents, 10000);
+  assert.equal(row.cohort.closureDeviationUsdCents, null);
+  assert.equal(row.curve.find(({ date }) => date === "2026-11-23").revisedUsdCents, 10000);
+  assert.equal(row.curve.find(({ date }) => date === "2026-11-24").revisedUsdCents, 23500);
+});
+
+test("mantém o fechamento da coorte após a última quitação mesmo com lacuna na agenda geral", () => {
+  const initial = forecastStore.prepareInitialReceiptForecast(
+    buildFinancialReadModel(policies, [], [billing("000000", "Aberta", null)], {
+      ...options,
+      asOf: "2026-11-01",
+    }),
+    10,
+  );
+  const current = buildFinancialReadModel(
+    policies,
+    [],
+    [billing("000000", "Total", "2026-11-12T12:00:00Z")],
+    options,
+  );
+  assert.equal(current.forecast.months[0].status, "unavailable");
+  const row = forecastStore
+    .compareReceiptForecastMonths(current, [initial], 10)
+    .find(({ month }) => month === "2026-11");
+  assert.equal(row.remaining.usdCents, 0);
+  assert.equal(row.revised.usdCents, 10000);
+  assert.equal(row.cohort.realizedUsdCents, 10000);
+});
 
 test("painel reconcilia transferências vindas dos payloads e retorna só agregados", () => {
   const result = buildFinancialReadModel(

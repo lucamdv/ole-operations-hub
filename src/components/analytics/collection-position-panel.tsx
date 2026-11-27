@@ -7,6 +7,7 @@ import type {
 } from "@/lib/analytics/collection-position";
 import { COLLECTION_AGE_RANGES, COLLECTION_STAGES } from "@/lib/analytics/documentary-collection";
 import { formatInt, formatUSD } from "@/lib/format";
+import { AnalyticsDataTable } from "./analytics-data-table";
 
 const units = { obligations: "Obrigações", contracts: "Contratos", usdCents: "Valor em USD" };
 type Unit = keyof typeof units;
@@ -156,6 +157,21 @@ export function CollectionPositionPanel({
               </li>
             ))}
           </ul>
+          <AnalyticsDataTable
+            table={{
+              title: aging ? "Faixas de inadimplência" : "Funil de cobrança",
+              scope: [
+                "Posição em " + dateLabel(current.referenceDate),
+                bounded ? "Vencimento " + range : "Todos os vencimentos",
+                status === "partial" ? "Conciliação parcial" : "Obrigações reconciliadas",
+              ],
+              columns: [aging ? "Faixa" : "Etapa", units[unit]],
+              rows: visible.map((row) => [
+                row.label,
+                unit === "usdCents" ? row[unit] / 100 : row[unit],
+              ]),
+            }}
+          />
         </>
       )}
       {aging && current && (

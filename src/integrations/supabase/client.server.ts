@@ -3,7 +3,8 @@
 // Use this for admin operations in server functions and server routes only.
 // For user-authenticated queries (with RLS), use the auth middleware instead.
 import { createClient } from "@supabase/supabase-js";
-import type { Database } from "./types";
+import type { Database, Json } from "./types";
+import type { PortfolioPosition } from "../../lib/analytics/portfolio-history";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EnvironmentDatabase } from "./environment-types";
 import { createScopedAccess } from "../../lib/environment/access.ts";
@@ -77,14 +78,23 @@ type ReceiptForecastSnapshotRow = {
   at_risk_usd_cents: number;
   estimated_usd_cents: number;
   status: "complete" | "partial";
+  population: Json | null;
 };
 
 type ReceiptForecastDatabase = {
   homolog: {
     Tables: {
+      analytics_portfolio_positions: {
+        Row: PortfolioPosition & { captured_at: string };
+        Insert: PortfolioPosition;
+        Update: never;
+        Relationships: [];
+      };
       analytics_receipt_forecast_snapshots: {
         Row: ReceiptForecastSnapshotRow;
-        Insert: Omit<ReceiptForecastSnapshotRow, "captured_at">;
+        Insert: Omit<ReceiptForecastSnapshotRow, "captured_at" | "population"> & {
+          population?: Json | null;
+        };
         Update: never;
         Relationships: [];
       };
@@ -100,6 +110,14 @@ export function receiptForecastSnapshotTable() {
   if (schema !== "homolog" || scope !== "homolog" || environment === "production") return null;
   const client = rawAdmin() as unknown as SupabaseClient<ReceiptForecastDatabase, "homolog">;
   return client.schema(schema).from("analytics_receipt_forecast_snapshots");
+}
+
+/** Analytics-owned, immutable, test-only positions. */
+export function portfolioPositionTable() {
+  const { schema, scope, environment } = getOperationalContext();
+  if (schema !== "homolog" || scope !== "homolog" || environment === "production") return null;
+  const client = rawAdmin() as unknown as SupabaseClient<ReceiptForecastDatabase, "homolog">;
+  return client.schema(schema).from("analytics_portfolio_positions");
 }
 
 /** Auditing real policies may read these four public sources, but never obtain a public writer. */

@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
-import { toPng } from "html-to-image";
+import { toPng, toSvg } from "html-to-image";
+import type { AnalyticsTable } from "@/components/analytics/analytics-data-table";
 
 function pad(n: number) {
   return n.toString().padStart(2, "0");
@@ -8,9 +9,22 @@ function stamp(d = new Date()) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
 }
 
-export async function exportChartsPdf(nodes: HTMLElement[], periodLabel?: string | null) {
+function scopeFor(panel: HTMLElement, fallback?: string | null) {
+  const scope = new Set<string>();
+  for (const marker of panel.querySelectorAll<HTMLElement>("[data-analytics-table]")) {
+    const table = JSON.parse(marker.textContent ?? "null") as AnalyticsTable | null;
+    for (const label of table?.scope ?? []) scope.add(label);
+  }
+  return scope.size ? Array.from(scope).join(" · ") : (fallback ?? null);
+}
+
+export async function exportChartsPdf(
+  nodes: HTMLElement[],
+  periodLabel?: string | null,
+  scopes?: readonly (string | null)[],
+) {
   if (nodes.length === 0) return;
-  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4", compress: true });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const margin = 36;
@@ -33,13 +47,14 @@ export async function exportChartsPdf(nodes: HTMLElement[], periodLabel?: string
 
     const img = new Image();
     img.src = dataUrl;
-    await new Promise<void>((r) => {
-      img.onload = () => r();
-      img.onerror = () => r();
-    });
+    await img.decode();
+    const scope = scopeFor(node, scopes?.[i] ?? periodLabel);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    const scopeLines: string[] = scope ? doc.splitTextToSize(scope, pageW - margin * 2) : [];
 
     const maxW = pageW - margin * 2;
-    const maxH = pageH - margin * 2 - 30;
+    const maxH = pageH - margin * 2 - 30 - scopeLines.length * 10;
     const ratio = Math.min(maxW / img.width, maxH / img.height);
     const w = img.width * ratio;
     const h = img.height * ratio;
@@ -50,8 +65,9 @@ export async function exportChartsPdf(nodes: HTMLElement[], periodLabel?: string
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
+    if (scopeLines.length) doc.text(scopeLines, margin, pageH - 21 - scopeLines.length * 10);
     doc.text(
-      `OLÉ COPILOT — Analytics  ·  ${periodLabel ? `Período: ${periodLabel}  ·  ` : ""}${new Date().toLocaleString("pt-BR")}`,
+      `OLÉ COPILOT — Analytics  ·  ${new Date().toLocaleString("pt-BR")}`,
       margin,
       pageH - 16,
     );
@@ -61,4 +77,76 @@ export async function exportChartsPdf(nodes: HTMLElement[], periodLabel?: string
   }
 
   doc.save(`analytics-graficos-${stamp()}.pdf`);
+}
+
+function filename(title: string, extension: "png" | "svg" | "xlsx") {
+  const stem = title
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `${stem || "analytics"}-${stamp()}.${extension}`;
+}
+
+function download(url: string, name: string) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
+export async function exportChartImage(
+  panel: HTMLElement,
+  format: "png" | "svg",
+  scope?: string | null,
+) {
+  const captionScope = scopeFor(panel, scope);
+  let caption: HTMLParagraphElement | undefined;
+  if (captionScope) {
+    caption = document.createElement("p");
+    caption.textContent = captionScope;
+    caption.style.cssText = "font-size:12px;padding-top:12px";
+    panel.append(caption);
+  }
+  try {
+    const capture = format === "svg" ? toSvg : toPng;
+    const url = await capture(panel, {
+      pixelRatio: 2,
+      backgroundColor: getComputedStyle(panel).backgroundColor,
+      skipAutoScale: false,
+    });
+    download(url, filename(panel.dataset.title ?? "Analytics", format));
+  } finally {
+    caption?.remove();
+  }
+}
+
+export async function exportAnalyticsWorkbook(title: string, tables: AnalyticsTable[]) {
+  const { Workbook } = await import("exceljs");
+  const workbook = new Workbook();
+  for (const [index, table] of tables.entries()) {
+    const sheet = workbook.addWorksheet(`Dados ${index + 1}`);
+    sheet.addRow([table.title]);
+    for (const scope of table.scope) sheet.addRow([scope]);
+    sheet.addRow([]);
+    sheet.addRow(table.columns).font = { bold: true };
+    for (const row of table.rows) sheet.addRow(row);
+    sheet.columns.forEach((column, i) => {
+      column.width = i === 0 ? 29 : 22;
+    });
+  }
+  const bytes = await workbook.xlsx.writeBuffer();
+  const url = URL.createObjectURL(
+    new Blob([bytes], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }),
+  );
+  try {
+    download(url, filename(title, "xlsx"));
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }

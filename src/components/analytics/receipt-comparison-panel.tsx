@@ -1,15 +1,181 @@
 import { useId, useState } from "react";
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import type { ReceiptForecastComparison } from "@/lib/analytics/receipt-forecast-store.server";
-import { formatUSD } from "@/lib/format";
+import { formatInt, formatUSD } from "@/lib/format";
+import { AnalyticsDataTable } from "./analytics-data-table";
 
 const monthFormat = new Intl.DateTimeFormat("pt-BR", {
   month: "long",
   year: "numeric",
   timeZone: "UTC",
 });
+const compactMoney = new Intl.NumberFormat("pt-BR", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
 const monthLabel = (month: string) => monthFormat.format(new Date(`${month}-01T00:00:00Z`));
 const dateLabel = (date: string) => date.split("-").reverse().join("/");
 const money = (cents: number) => formatUSD(cents / 100, { maximumFractionDigits: 2 });
+const signedMoney = (cents: number) => (cents > 0 ? `+${money(cents)}` : money(cents));
+
+function ReceiptCurve({
+  row,
+  referenceDate,
+}: {
+  row: ReceiptForecastComparison;
+  referenceDate: string;
+}) {
+  const lines = [
+    {
+      key: "initialUsdCents",
+      label: "Expectativa inicial",
+      color: "var(--muted-foreground)",
+      dash: "2 4",
+    },
+    { key: "revisedUsdCents", label: "Previsão revisada", color: "var(--primary)", dash: "7 4" },
+    {
+      key: "realizedUsdCents",
+      label: row.cohort ? "Realizado da população prevista" : "Caixa confirmado",
+      color: "var(--chart-2)",
+      dash: "",
+    },
+  ].filter(({ key }) => row.curve.some((point) => point[key as keyof typeof point] !== null));
+  if (!lines.length) return null;
+  const tickDates = row.curve
+    .filter(({ date }, index) => index % 5 === 0 || date === row.curve.at(-1)?.date)
+    .map(({ date }) => date);
+  return (
+    <figure className="min-w-0 space-y-2">
+      <figcaption className="flex flex-wrap items-baseline justify-between gap-1">
+        <h4 className="text-sm font-medium">Recebimentos acumulados em USD</h4>
+        {referenceDate.startsWith(row.month) && (
+          <span className="text-xs text-muted-foreground">Corte em {dateLabel(referenceDate)}</span>
+        )}
+      </figcaption>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        {lines.map(({ key, label, color, dash }) => (
+          <li key={key} className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className="block w-5 border-t-2"
+              style={{
+                borderColor: color,
+                borderTopStyle: dash === "2 4" ? "dotted" : dash ? "dashed" : "solid",
+              }}
+            />
+            {label}
+          </li>
+        ))}
+      </ul>
+      <div className="h-52 w-full min-w-0 sm:h-64">
+        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+          <LineChart
+            data={row.curve}
+            margin={{ top: 8, right: 12, bottom: 0, left: 0 }}
+            accessibilityLayer
+          >
+            <CartesianGrid stroke="var(--border)" vertical={false} />
+            <XAxis
+              dataKey="date"
+              ticks={tickDates}
+              tickFormatter={(date: string) => date.slice(-2)}
+              tickLine={false}
+              axisLine={false}
+              tickMargin={8}
+              tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+            />
+            <YAxis
+              width={54}
+              tickFormatter={(value: number) => compactMoney.format(value / 100)}
+              tickLine={false}
+              axisLine={false}
+              tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+              allowDecimals={false}
+              tickCount={4}
+            />
+            <Tooltip
+              formatter={(value) => (typeof value === "number" ? money(value) : "—")}
+              labelFormatter={(date) => (typeof date === "string" ? dateLabel(date) : "")}
+              contentStyle={{
+                backgroundColor: "var(--surface)",
+                borderColor: "var(--border)",
+                borderRadius: 8,
+              }}
+            />
+            {referenceDate.startsWith(row.month) && (
+              <ReferenceLine
+                x={referenceDate}
+                stroke="var(--muted-foreground)"
+                strokeDasharray="2 5"
+              />
+            )}
+            {lines.map(({ key, label, color, dash }) => (
+              <Line
+                key={key}
+                name={label}
+                dataKey={key}
+                type="stepAfter"
+                stroke={color}
+                strokeWidth={2}
+                strokeDasharray={dash || undefined}
+                dot={false}
+                activeDot={{ r: 4 }}
+                isAnimationActive={false}
+              />
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+      <details className="text-xs">
+        <summary className="flex min-h-11 cursor-pointer items-center font-medium text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          Valores acumulados por dia
+        </summary>
+        <div className="max-h-64 overflow-auto">
+          <table className="w-full table-fixed text-right tabular-nums">
+            <thead className="sticky top-0 border-b border-border bg-surface text-muted-foreground">
+              <tr>
+                <th scope="col" className="py-2 text-left font-medium">
+                  Dia
+                </th>
+                {lines.map(({ key, label }) => (
+                  <th key={key} scope="col" className="px-1 py-2 font-medium">
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {row.curve.map((point) => (
+                <tr key={point.date} className="border-b border-border">
+                  <th scope="row" className="py-2 text-left font-medium">
+                    {dateLabel(point.date).slice(0, 5)}
+                  </th>
+                  {lines.map(({ key }) => {
+                    const value = point[key as keyof typeof point];
+                    return (
+                      <td key={key} className="px-1 py-2 [overflow-wrap:anywhere]">
+                        {typeof value === "number" ? money(value) : "—"}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </figure>
+  );
+}
 
 export function ReceiptComparisonPanel({
   rows,
@@ -23,19 +189,50 @@ export function ReceiptComparisonPanel({
   const month = selection ?? referenceDate.slice(0, 7);
   const row = rows.find((sample) => sample.month === month) ?? rows[0];
   if (!row) return null;
-  const perspectives = [
-    { name: "Expectativa inicial", value: row.initial, color: "bg-muted-foreground/45" },
-    { name: "Previsão revisada", value: row.revised, color: "bg-primary/75" },
-    { name: "Recebimentos realizados", value: row.realized, color: "bg-success/80" },
+  const { cohort, initial, revised, remaining, realized } = row;
+  const cutoffChanged = initial && remaining && initial.thresholdDays !== remaining.thresholdDays;
+  const metrics = [
+    { label: "Expectativa inicial", value: initial },
+    { label: "Fechamento projetado", value: revised },
+    {
+      label: row.remainingInCohort ? "Restante da população prevista" : "Saldo esperado do mês",
+      value: remaining,
+    },
+    {
+      label: "Realizado da população prevista",
+      value:
+        cohort?.realizedUsdCents == null
+          ? null
+          : { usdCents: cohort.realizedUsdCents, status: cohort.status },
+    },
   ];
-  const max = Math.max(1, ...perspectives.map(({ value }) => value?.usdCents ?? 0));
+  const breakdown = [
+    { label: "Caixa confirmado do mês", value: realized?.usdCents },
+    { label: "Novos contratos", value: cohort?.newContractUsdCents },
+    { label: "Recuperações anteriores", value: cohort?.recoveryUsdCents },
+    { label: "Perda de elegibilidade", value: cohort?.lostEligibilityUsdCents },
+  ];
+  const deviations = [
+    {
+      label: "Realizado até o corte vs. expectativa datada",
+      value: cohort?.toDateDeviationUsdCents,
+    },
+    {
+      label: "Fechamento projetado vs. expectativa inicial",
+      value: cohort?.closureDeviationUsdCents,
+    },
+    {
+      label: "Fechamento realizado vs. expectativa inicial",
+      value: cohort?.finalDeviationUsdCents,
+    },
+  ].filter(({ value }) => value != null);
   return (
-    <section aria-labelledby={id} className="mb-5 space-y-3 border-b border-border pb-5">
-      <div className="flex flex-wrap items-end justify-between gap-2">
+    <section aria-labelledby={id} className="mb-5 min-w-0 space-y-4 border-b border-border pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h3 id={id} className="text-sm font-semibold">
           Comparação mensal em USD
         </h3>
-        <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <label className="flex max-w-full flex-wrap items-center gap-2 text-xs text-muted-foreground">
           Mês de referência
           <select
             value={row.month}
@@ -50,46 +247,128 @@ export function ReceiptComparisonPanel({
           </select>
         </label>
       </div>
-      <dl className="grid grid-cols-3 gap-x-2 sm:gap-x-5">
-        {perspectives.map(({ name, value, color }) => (
-          <div key={name} className="grid min-w-0 grid-rows-[auto_1fr_auto]">
-            <dt className="flex min-h-10 items-end text-xs font-medium text-muted-foreground">
-              {name}
-            </dt>
-            <div
-              className="mb-2 mt-3 flex h-14 items-end border-b border-border sm:h-20"
-              aria-hidden="true"
-            >
-              {value && value.usdCents > 0 && (
-                <span
-                  className={`ml-1 block w-7 rounded-t sm:w-12 ${color}`}
-                  style={{ height: `${(100 * value.usdCents) / max}%` }}
-                />
-              )}
-            </div>
-            <dd className="min-h-12 break-words text-sm font-semibold tabular-nums sm:text-base">
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-3 md:grid-cols-4">
+        {metrics.map(({ label, value }) => (
+          <div
+            key={label}
+            className="flex min-w-0 flex-col justify-between gap-1 border-t border-border pt-2"
+          >
+            <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+            <dd className="text-sm font-semibold tabular-nums [overflow-wrap:anywhere] sm:text-base">
               {value ? money(value.usdCents) : "—"}
               {value?.status === "partial" && (
-                <span className="block text-xs font-normal text-muted-foreground">Parcial</span>
+                <span className="ml-1 text-xs font-normal text-muted-foreground">Parcial</span>
               )}
             </dd>
           </div>
         ))}
       </dl>
       <p className="text-xs leading-5 text-muted-foreground">
-        {row.initial
-          ? `Expectativa registrada em ${dateLabel(row.initial.asOf)}.`
+        {initial
+          ? `Expectativa registrada em ${dateLabel(initial.asOf)}.`
           : "Sem expectativa registrada para o mês."}
-        {row.revised && ` Revisão em ${dateLabel(row.revised.asOf)}.`}
-        {row.initial &&
-          row.revised &&
-          row.initial.thresholdDays !== row.revised.thresholdDays &&
-          ` O limite de inadimplência mudou de ${row.initial.thresholdDays} para ${row.revised.thresholdDays} dias.`}
+        {revised && ` Revisão de ${dateLabel(revised.asOf)}.`}
+        {initial && !cohort && " A captura agregada não contém a população original."}
+        {cutoffChanged &&
+          ` O prazo de inadimplência passou de ${initial.thresholdDays} para ${remaining.thresholdDays} dias. A revisão da população prevista requer o mesmo prazo.`}
+        {cohort?.unresolvedCount
+          ? ` Vínculo ou situação em revisão em ${formatInt(cohort.unresolvedCount)} de ${formatInt(cohort.populationCount)} obrigações previstas.`
+          : ""}
       </p>
-      <p className="text-xs leading-5 text-muted-foreground">
-        A previsão considera valores a receber na data da revisão. O realizado usa as quitações
-        confirmadas no mês.
-      </p>
+      <ReceiptCurve row={row} referenceDate={referenceDate} />
+      <AnalyticsDataTable
+        table={{
+          title: "Recebimentos no mês",
+          scope: [monthLabel(row.month), "Corte em " + dateLabel(referenceDate)],
+          columns: ["Indicador", "Valor (USD)", "Qualidade"],
+          rows: [
+            ...metrics.map(({ label, value }): (string | number | null)[] => [
+              label,
+              value ? value.usdCents / 100 : null,
+              value?.status === "partial" ? "Parcial" : value ? "Completo" : "Indisponível",
+            ]),
+            ...breakdown.map(({ label, value }): (string | number | null)[] => [
+              label,
+              value == null ? null : value / 100,
+              value == null
+                ? "Indisponível"
+                : cohort?.status === "partial"
+                  ? "Parcial"
+                  : "Completo",
+            ]),
+          ],
+        }}
+      />
+      {row.curve.length > 0 && (
+        <AnalyticsDataTable
+          table={{
+            title: "Recebimentos acumulados",
+            scope: [monthLabel(row.month), "Corte em " + dateLabel(referenceDate)],
+            columns: [
+              "Dia",
+              "Expectativa inicial (USD)",
+              "Previsão revisada (USD)",
+              row.cohort ? "Realizado da população prevista (USD)" : "Caixa confirmado (USD)",
+            ],
+            rows: row.curve.map(({ date, initialUsdCents, revisedUsdCents, realizedUsdCents }) => [
+              date,
+              ...[initialUsdCents, revisedUsdCents, realizedUsdCents].map((value) =>
+                value === null ? null : value / 100,
+              ),
+            ]),
+          }}
+        />
+      )}
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border pt-3 text-xs md:grid-cols-4">
+        {breakdown.map(({ label, value }) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="mt-1 font-semibold tabular-nums [overflow-wrap:anywhere]">
+              {value == null ? "—" : money(value)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {deviations.length > 0 && (
+        <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs">
+          {deviations.map(({ label, value }) => (
+            <div key={label} className="flex flex-wrap items-baseline gap-x-2">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="font-semibold tabular-nums">{signedMoney(value!)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <details className="text-xs leading-5 text-muted-foreground">
+        <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:ring-2 focus-visible:ring-ring">
+          Abrangência da comparação
+        </summary>
+        <p>
+          O fechamento projetado soma as quitações e o saldo elegível da população congelada. A
+          curva usa a data de quitação comprovada e o vencimento das parcelas ainda esperadas.
+        </p>
+        {cohort && (
+          <ul className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+            {cohort.initialUndatedUsdCents > 0 && (
+              <li>Expectativa sem data para a curva · {money(cohort.initialUndatedUsdCents)}</li>
+            )}
+            {!!cohort.revisedUndatedUsdCents && (
+              <li>Revisão sem data para a curva · {money(cohort.revisedUndatedUsdCents)}</li>
+            )}
+            {!!cohort.unplannedRecoveryUsdCents && (
+              <li>
+                Recuperações fora da população prevista · {money(cohort.unplannedRecoveryUsdCents)}
+              </li>
+            )}
+            {!!cohort.movedUsdCents && (
+              <li>Previsto com mudança de competência · {money(cohort.movedUsdCents)}</li>
+            )}
+            {!!cohort.otherReceiptsUsdCents && (
+              <li>Demais recebimentos fora da previsão · {money(cohort.otherReceiptsUsdCents)}</li>
+            )}
+          </ul>
+        )}
+      </details>
     </section>
   );
 }

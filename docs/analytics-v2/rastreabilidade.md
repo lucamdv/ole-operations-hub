@@ -4,53 +4,53 @@
 
 | # | Módulo | Contrato DP-22 | Estado | Evidência ou dependência |
 | --- | --- | --- | --- | --- |
-| 1 | Previsão de Recebimentos | Elegibilidade no fechamento, obrigações e risco próprios. | Implementado parcialmente | Agenda, caixa, comparação mensal e captura prospectiva preparada para homologação. Curvas e vínculo da previsão com as quitações individuais pendentes. |
-| 2 | Funil de Cobrança | Universo de obrigações e situação financeira. | Implementado parcialmente | Obrigações, contratos e USD por etapa com filtro de vencimento e exibição. Recorte por cobertura depende de atribuição comprovada. |
-| 3 | Inadimplência por Faixa de Atraso | Universo de obrigações vencidas, situação contratual somente como segmento válido. | Implementado parcialmente | Faixas por obrigação, contrato e USD e saldo recuperável independente. Histórico e cobertura pendentes. |
-| 4 | Evolução da Inadimplência | Base efetiva na data, preservar denominador contratual da taxa. | Bloqueado por dependência identificada | Derivação por posição testada. Série exige estados efetivos de obrigações e contratos em cada data. |
+| 1 | Previsão de Recebimentos | Elegibilidade no fechamento, obrigações e risco próprios. | Implementado parcialmente | Expectativa integral, projeção da população congelada, realizados classificados, saldo e curva acumulada. Captura e isolamento testados em banco descartável. Homologação autenticada pendente. |
+| 2 | Funil de Cobrança | Universo de obrigações e situação financeira. | Implementado parcialmente | Etapas, bases e valores reconciliados com tabela e Excel do recorte. Cobertura exige atribuição comprovada. |
+| 3 | Inadimplência por Faixa de Atraso | Universo de obrigações vencidas, situação contratual somente como segmento válido. | Implementado parcialmente | Faixas, saldo recuperável, tabela e Excel. Segmentações adicionais exigem vínculo verificável de cobertura. |
+| 4 | Evolução da Inadimplência | Base efetiva na data, preservar denominador contratual da taxa. | Implementado parcialmente | Captura de posições em homologação e série com cobertura explícita. Sem retroatividade. Sessões reais do Preview pendentes. |
 | 5 | Repasses Excelsior | Componente e elegibilidade protegidos. | Implementado | Gráfico protegido e período externo no Financeiro. Guardas de igualdade com o baseline. |
 | 6 | Composição do Prêmio | Ativas no contratado atual, perspectivas emitida e recebida têm elegibilidade própria. | Implementado parcialmente | Contratado por cobertura e situação. Perspectivas de emissão e recebimento por cobertura pendentes. |
-| 7 | LTV | Histórico completo do cliente elegível. | Implementado parcialmente | Domínio realizado com e sem corte testado. Apresentação exige identidade estável e cobertura produtiva. |
-| 8 | CAC | Aquisição no período e clientes distintos. | Bloqueado por dependência identificada | Requer fonte de custo atribuível e identidade do cliente. |
-| 9 | Evolução da Carteira Ativa | Base e transições efetivas em cada fechamento. | Bloqueado por dependência identificada | Fonte atual carece de posições ou eventos efetivos auditados. Datas de ingestão e estado atual não sustentam a série. |
-| 10 | Situação das Apólices | Três situações no padrão da posição atual, qualquer combinação disponível. | Implementado | Distribuição e filtro com restauração das três situações e recorte por cobertura. |
+| 7 | LTV | Histórico completo do cliente elegível. | Implementado parcialmente | Prêmio bruto realizado está disponível no histórico conciliado. LTV por cliente depende de identidade estável. Perspectivas econômicas dependem de atribuição comprovada. |
+| 8 | CAC | Aquisição no período e clientes distintos. | Bloqueado por dependência identificada | Contratual exige aquisição atribuível e regra de custo. Efetivo exige custos realmente incorridos. Nenhuma das perspectivas pode substituir a outra. |
+| 9 | Evolução da Carteira Ativa | Base e transições efetivas em cada fechamento. | Implementado parcialmente | Captura prospectiva imutável em homologação e série por posição registrada. Não há série anterior comprovada. |
+| 10 | Situação das Apólices | Três situações no padrão da posição atual, qualquer combinação disponível. | Implementado | Filtro com três situações por padrão e cobertura. Tabela e Excel usam o recorte visível. |
 | 11 | Retenção, Cancelamentos e Churn | Preservar populações, causas definitivas e eventos históricos. | Implementado parcialmente | Transições verificadas em fixtures. Identidade estável e trilha efetiva pendentes. |
-| 12 | Distribuição Etária | Ativas no perfil atual. | Implementado parcialmente | Histograma e filtros com unidade de apólice. Identidade entre contratos pendente. |
-| 13 | Distribuição de Profissões | Ativas no perfil atual, deduplicar após elegibilidade. | Implementado parcialmente | Ranking com CBO, busca, cobertura, mês de início de vigência e categoria sem classificação. Unidade de segurado dependente de identidade. |
-| 14 | Inteligência Geográfica | Ativas na exposição atual, privacidade em todos os níveis e combinações. | Implementado parcialmente | Brasil, Estado e Cidade com malhas IBGE e supressão. Heatmap intramunicipal e perspectivas dependentes de fonte segura permanecem pendentes. |
-| 15 | Relações de Beneficiários | Ativas na carteira atual, denominador próprio por perspectiva. | Implementado parcialmente | Dois rankings e capital comprovado na proposta, separado por cobertura de morte. Endossos efetivos pendentes. [Sprint 3](sprint-03.md) |
+| 12 | Distribuição Etária | Ativas no perfil atual. | Implementado parcialmente | Histograma com recortes, tabela e Excel por apólice. Segurados distintos dependem de validação entre contratos. |
+| 13 | Distribuição de Profissões | Ativas no perfil atual, deduplicar após elegibilidade. | Implementado parcialmente | Ranking por apólice, CBO, busca, tabela e Excel no recorte. Unidade de segurado depende de identidade estável. |
+| 14 | Inteligência Geográfica | Ativas na exposição atual, privacidade em todos os níveis e combinações. | Implementado parcialmente | Brasil, Estado e Cidade com IBGE, vizinhança entre UFs, zoom, toque e supressão. Heatmap intramunicipal depende de fonte agregada segura. |
+| 15 | Relações de Beneficiários | Ativas na carteira atual, denominador próprio por perspectiva. | Implementado parcialmente | Três perspectivas, Excel e capital básico/acidental separado. Coberturas com divergência posterior ficam em revisão. Vigência da alocação ainda exige confirmação. |
 | 16 | Cohorts | Aquisição e permanência efetiva no histórico. | Implementado parcialmente | Regras de preservação de coorte em fixtures. Dados reais dependem de identidade e histórico de relacionamento. |
-| 17 | Volume de Emissões | Eventos elegíveis no período. | Implementado parcialmente | Volume e tipos de emissão atuais. Demais detalhamentos do contrato em aberto. |
-| 18 | Reincidência de Erros | Governança e universo de ocorrências. | Implementado parcialmente | Visão operacional existente do mês. Expansão por filtros e detalhamento em aberto. |
-| 19 | Taxa de Inconsistências | Denominador de unidades efetivamente auditadas. | Não iniciado | Fechamento do denominador e integração com as perspectivas operacionais restantes. |
-| 20 | Correções por Apólice | Histórico, situação como segmento apenas com referência confiável. | Implementado parcialmente | Histograma de correções por período. Segmentações históricas dependem de estado efetivo. |
+| 17 | Volume de Emissões | Eventos elegíveis no período. | Implementado parcialmente | Documentos contados pela data registrada, grupos mês, trimestre e ano, tipo e tabela. Lacunas documentais ficam sinalizadas. |
+| 18 | Reincidência de Erros | Governança e universo de ocorrências. | Implementado | Reincidência com histórico anterior, exceções vigentes, tipos, categorias, agregados e indicação de cobertura. Homologação autenticada pendente. |
+| 19 | Taxa de Inconsistências | Denominador de unidades efetivamente auditadas. | Implementado | Denominador auditado conferido na origem, filtros, taxa ponderada, cobertura e tabela. Homologação autenticada pendente. |
+| 20 | Correções por Apólice | Histórico, situação como segmento apenas com referência confiável. | Implementado parcialmente | Histograma por período, situação atual e faixa, com dados do gráfico em tabela. Situação histórica e motivo estruturado dependem de fonte. |
 
 ## Decisões de produto
 
 | ID | Decisão vinculante | Evidência ou etapa |
 | --- | --- | --- |
-| DP-01 | LTV em três perspectivas | Sprint 5, fontes e atribuição |
-| DP-02 | CAC contratual e efetivo | Sprint 5, fontes e atribuição |
-| DP-03 | Churn efetivo por cancelamento ou por suspensão após inadimplência. Risco de cliente ativo distingue atraso e pré-suspensão. | [Sprint 5](sprint-05.md), regras RN-05, RN-10, RN-11 e RN-12 |
-| DP-04 | Recuperação e coorte original | Sprint 5, testes históricos |
-| DP-05 | Obrigações elegíveis no fechamento, recuperação elegível, valor anual no mês de renovação e expectativa inicial imutável. | [Sprint 2](sprint-02.md), RN-01 a RN-11 e RN-13 |
-| DP-06 | Sete perspectivas geográficas, capital como padrão | [Sprint 4](sprint-04.md), cobertura e privacidade |
+| DP-01 | LTV em três perspectivas | [Sprint 5](sprint-05.md) e histórico conciliado. Atribuição por cliente e perspectivas econômicas pendentes. |
+| DP-02 | CAC contratual e efetivo | [Sprint 5](sprint-05.md). Separação metodológica mantida; dependências contratual e efetiva independentes. |
+| DP-03 | Churn efetivo por cancelamento ou por suspensão após inadimplência. Risco de cliente ativo distingue atraso e pré-suspensão. | [Sprint 5](sprint-05.md), RN-05, RN-10, RN-11 e RN-12. Fonte temporal pendente. |
+| DP-04 | Recuperação e coorte original | Recuperação preserva a coorte em testes históricos. Trilha e identidade reais pendentes. |
+| DP-05 | Obrigações elegíveis no fechamento, recuperação elegível, valor anual no mês de renovação e expectativa inicial imutável. | [Metodologia atual](metodologia-previsao.md). População congelada comparável e migração ensaiada localmente. |
+| DP-06 | Sete perspectivas geográficas, capital como padrão | [Mapa IBGE](metodologia-geografia.md). Vizinhança, zoom, toque e supressão. Heatmap depende de fonte segura. |
 | DP-07 | USD | Auditoria de moeda e contratos por módulo |
-| DP-08 | Três perspectivas de beneficiários | [Sprint 3](sprint-03.md), identidade, participação e capital por cobertura |
+| DP-08 | Três perspectivas de beneficiários | [Beneficiários](metodologia-beneficiarios.md). Rateio e cobertura separados, endosso divergente segregado. |
 | DP-09 | Sem conversão e seletor de moeda | Contratos USD |
-| DP-10 | Personalização e restauração | Sprint 7 |
-| DP-11 | Comparação temporal, por segmento e lado a lado | Comparação legada preservada, extensão Sprint 7 |
-| DP-12 | Drill-down e exportação autorizados | Sprint 7, reconciliação |
-| DP-13 | Expansão e apresentação individual | Sprint 7 |
-| DP-14 | PNG, SVG, Excel e PDF | PDF legado, extensão Sprint 7 |
-| DP-15 | Insights determinísticos | Sprint 8 |
-| DP-16 | Preservar metas existentes | Princípio transversal |
-| DP-17 | Últimos filtros, sem novos perfis nomeados | Preferências de situação e período por usuário. Comparações nomeadas preservadas. |
-| DP-18 | Apresentação com seleção | Sprint 7 |
-| DP-19 | Qualidade e última atualização | Sprint 8, baseline de completude DP-22 |
-| DP-20 | Revalidação em acesso, sincronização e sob solicitação | Sprint 8 |
-| DP-21 | Permissões granulares | [Matriz atual](permissoes.md). Alteração depende de prova em Preview e aprovação. |
-| DP-22 | Escopo por módulo. Ativas por padrão, exceto Situação das Apólices. | Filtros locais, comparação, Carteira e mapa por combinação segura. Histórico, identidade entre contratos, insights, drill-down e relatórios abrangentes pendentes. |
+| DP-10 | Personalização e restauração | [Sprint 7](sprints-06-a-09.md). Ordem, visibilidade e restauração por usuário no navegador. |
+| DP-11 | Comparação temporal, por segmento e lado a lado | Comparações nomeadas preservadas. Réplicas independentes para período ou situação quando disponíveis. |
+| DP-12 | Drill-down e exportação autorizados | Agregados do recorte nos painéis com tabela registrada. Detalhes individuais exigem contrato e autorização próprios. |
+| DP-13 | Expansão e apresentação individual | Expansão do painel e tela cheia por recurso disponível no navegador. |
+| DP-14 | PNG, SVG, Excel e PDF | PNG, SVG, Excel para tabelas de agregados e PDF para painéis e seleção. |
+| DP-15 | Insights determinísticos | [Sprint 8](sprints-06-a-09.md). Avisos determinísticos de posição, conciliação e cobertura. |
+| DP-16 | Preservar metas existentes | Metas atuais preservadas. Nenhum benchmark adicional. |
+| DP-17 | Últimos filtros, sem novos perfis nomeados | Preferências locais por usuário. Comparações nomeadas preexistentes preservadas. |
+| DP-18 | Apresentação com seleção | Seleção e navegação por gráficos no modo apresentação. |
+| DP-19 | Qualidade e última atualização | Data de consulta, data de referência, cobertura e resultados parciais separados. |
+| DP-20 | Revalidação em acesso, sincronização e sob solicitação | Revalidação no acesso, após sincronização existente e sob solicitação. |
+| DP-21 | Permissões granulares | [Matriz vigente](permissoes.md). Ensaio com sessões de Preview ainda necessário. |
+| DP-22 | Escopo por módulo. Ativas por padrão, exceto Situação das Apólices. | Vigente nos painéis pertinentes e em tabelas e relatórios correspondentes. Verificação de escopo em Preview, identidade estável e fontes históricas ainda em aberto. |
 
 ## Regras complementares
 

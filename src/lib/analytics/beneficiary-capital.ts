@@ -19,6 +19,7 @@ function emptyCapital() {
   return {
     observedPolicies: 0,
     allocatedPolicies: 0,
+    reviewPolicies: 0,
     usdCents: 0,
     byRelation: {} as CurrencyByRelation,
   };
@@ -75,6 +76,7 @@ function readAllocation(coverage: Record<string, unknown>) {
   const pending = usdCents - quotas.reduce((total, item) => total + item.floor, 0);
   return {
     usdCents,
+    allocationKey: JSON.stringify([...people.entries()].sort(([a], [b]) => a.localeCompare(b))),
     byRelation: quotas.map(({ relation, floor }, index) => ({
       relation,
       cents: floor + Number(index < pending),
@@ -87,9 +89,18 @@ export type BeneficiaryCapitalByState = Record<
   Record<BeneficiaryCapitalCoverage, ReturnType<typeof emptyCapital>>
 >;
 
-/** A fonte limita o cálculo ao capital declarado por cobertura na proposta da apólice. */
+function proposalCoverages(raw: unknown) {
+  const { proposta } = unwrapProposta(raw);
+  return beneficiaryRecords(proposta.itens).flatMap((item) => beneficiaryRecords(item.coberturas));
+}
+
+/** Includes comparable proposal allocations without an observed later conflict. */
 export function deriveBeneficiaryCapital(
-  policies: readonly { state: PortfolioState; proposta: unknown }[],
+  policies: readonly {
+    state: PortfolioState;
+    proposta: unknown;
+    laterProposals?: readonly unknown[];
+  }[],
 ): BeneficiaryCapitalByState {
   const emptyCoverages = () => ({ basicDeath: emptyCapital(), accidentalDeath: emptyCapital() });
   const result = {
@@ -97,11 +108,9 @@ export function deriveBeneficiaryCapital(
     SUSPENSA: emptyCoverages(),
     CANCELADA: emptyCoverages(),
   };
-  for (const { state, proposta: raw } of policies) {
-    const { proposta } = unwrapProposta(raw);
-    const items = beneficiaryRecords(proposta.itens).flatMap((item) =>
-      beneficiaryRecords(item.coberturas),
-    );
+  for (const { state, proposta: raw, laterProposals = [] } of policies) {
+    const items = proposalCoverages(raw);
+    const later = laterProposals.flatMap(proposalCoverages);
     for (const coverage of coverages) {
       const matches = items.filter((entry) => entry.codigo_cobertura === coverageCodes[coverage]);
       if (matches.length === 0) continue;
@@ -110,6 +119,23 @@ export function deriveBeneficiaryCapital(
       if (matches.length !== 1) continue;
       const allocation = readAllocation(matches[0]!);
       if (!allocation || !Number.isSafeInteger(total.usdCents + allocation.usdCents)) continue;
+      const conflicts = later.some((entry) => {
+        if (
+          entry.codigo_cobertura !== coverageCodes[coverage] ||
+          !("limites" in entry || "beneficiarios" in entry)
+        )
+          return false;
+        const endorsement = readAllocation(entry);
+        return (
+          !endorsement ||
+          endorsement.usdCents !== allocation.usdCents ||
+          endorsement.allocationKey !== allocation.allocationKey
+        );
+      });
+      if (conflicts) {
+        total.reviewPolicies++;
+        continue;
+      }
       total.allocatedPolicies++;
       total.usdCents += allocation.usdCents;
       for (const { relation, cents } of allocation.byRelation) {
@@ -131,6 +157,7 @@ export function summarizeBeneficiaryCapital(
     const item = result[state][coverage];
     total.observedPolicies += item.observedPolicies;
     total.allocatedPolicies += item.allocatedPolicies;
+    total.reviewPolicies += item.reviewPolicies ?? 0;
     total.usdCents += item.usdCents;
     for (const [relation, value] of Object.entries(item.byRelation)) {
       const key = relation as Relation;

@@ -91,3 +91,18 @@ test("deduplica identidade idêntica por cobertura e recusa percentuais conflita
   assert.equal(summary.allocatedPolicies, 1);
   assert.equal(summary.usdCents, 10000);
 });
+
+test("segrega cobertura com alteração documental posterior e preserva o adicional independente", () => {
+  const basePolicy = policy("ATIVA", coverage(base, 100, shares), coverage(rider, 200, shares));
+  const changed = policy("ATIVA", coverage(base, 100, [person("different", 100, "Filho")]));
+  const result = deriveBeneficiaryCapital([
+    { ...basePolicy, laterProposals: [changed.proposta] },
+    { ...basePolicy, laterProposals: [basePolicy.proposta] },
+  ]);
+  const basic = summarizeBeneficiaryCapital(result, ["ATIVA"], "basicDeath");
+  assert.equal(basic.observedPolicies, 2);
+  assert.equal(basic.reviewPolicies, 1);
+  assert.equal(basic.usdCents, 10000);
+  assert.equal(summarizeBeneficiaryCapital(result, ["ATIVA"], "accidentalDeath").usdCents, 40000);
+  assert.doesNotMatch(JSON.stringify(result), /synthetic-|different/);
+});

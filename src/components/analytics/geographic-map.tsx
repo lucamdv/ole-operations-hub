@@ -1,114 +1,134 @@
 import { LocateFixed, Minus, Plus } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 import { geographicStates, type GeographicTerritory } from "@/lib/analytics/geography-catalog";
 import { geographicFillLevel } from "@/lib/analytics/geography";
+import {
+  fitMapBounds,
+  INITIAL_MAP_CAMERA,
+  mapView,
+  MAX_MAP_ZOOM,
+  meshBounds,
+  MIN_MAP_ZOOM,
+  moveMapCamera,
+  type GeographicShape,
+  type MapCamera,
+  type MapPoint,
+} from "@/lib/analytics/geography-viewport";
 import { cn } from "@/lib/utils";
 
-type Bounds = [west: number, north: number, east: number, south: number];
-export type GeographicShape = [code: string, path: string, bounds: Bounds, label: [number, number]];
-type View = [left: number, top: number, width: number, height: number];
-type Point = { x: number; y: number };
+const MOVE_THRESHOLD = 5;
+const ZOOM_STEP = 1.35;
+const INITIAL_VIEWPORT = { width: 760, height: 478 };
+const distance = (a: MapPoint, b: MapPoint) => Math.hypot(a.x - b.x, a.y - b.y);
+const midpoint = (a: MapPoint, b: MapPoint) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
-const ASPECT = 760 / 478;
-const MIN_ZOOM = 1;
-const MAX_ZOOM = 5;
-const EMPTY_VIEW: View = [-2200, -750, 4700, 4000];
-
-function fitBounds(bounds: Bounds): View {
-  const [west, north, east, south] = bounds;
-  const centerX = (west + east) / 2;
-  const centerY = (north + south) / 2;
-  const width = Math.max(east - west, (south - north) * ASPECT, 1) * 1.12;
-  const height = width / ASPECT;
-  return [centerX - width / 2, centerY - height / 2, width, height];
-}
-
-function boundingView(shapes: GeographicShape[]): View {
-  if (!shapes.length) return EMPTY_VIEW;
-  return fitBounds(
-    shapes.reduce<Bounds>(
-      ([west, north, east, south], [, , shape]) => [
-        Math.min(west, shape[0]),
-        Math.min(north, shape[1]),
-        Math.max(east, shape[2]),
-        Math.max(south, shape[3]),
-      ],
-      [Infinity, Infinity, -Infinity, -Infinity],
-    ),
-  );
-}
-
-const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+type Callout = { code: string; x: number; y: number; keyboard: boolean };
 
 interface GeographicMapProps {
   levelKey: string;
   shapes: GeographicShape[];
+  backgroundShapes: GeographicShape[];
   scopeShape?: GeographicShape;
   cityCode: string | null;
   territories: Record<string, GeographicTerritory>;
   values: Record<string, number | null>;
   maximum: number;
   location: string;
-  viewDescription: string;
   valueLabel: (value: number | null) => string;
   onDrill: (code: string) => void;
+}
+
+function territoryName(territory: GeographicTerritory) {
+  const uf = geographicStates[territory.code.slice(0, 2)]?.abbreviation;
+  return territory.code.length > 2 && uf ? `${territory.name}, ${uf}` : territory.name;
 }
 
 export function GeographicMap({
   levelKey,
   shapes,
+  backgroundShapes,
   scopeShape,
   cityCode,
   territories,
   values,
   maximum,
   location,
-  viewDescription,
   valueLabel,
   onDrill,
 }: GeographicMapProps) {
   const reducedMotion = useReducedMotion();
   const patternId = useId();
-  const [camera, setCamera] = useState({ levelKey, zoom: 1, x: 0, y: 0 });
-  const [highlight, setHighlight] = useState<string | null>(null);
+  const helpId = useId();
+  const [camera, setCamera] = useState(INITIAL_MAP_CAMERA);
+  const [viewport, setViewport] = useState(INITIAL_VIEWPORT);
+  const [highlight, setHighlight] = useState<Callout | null>(null);
   const [keyboardCode, setKeyboardCode] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const pointers = useRef(new Map<number, Point>());
+  const gestureCamera = useRef(INITIAL_MAP_CAMERA);
+  const pointers = useRef(new Map<number, MapPoint>());
   const moved = useRef(false);
   const graphic = useRef<SVGSVGElement>(null);
-  const current = camera.levelKey === levelKey ? camera : { levelKey, zoom: 1, x: 0, y: 0 };
-  const base = scopeShape ? fitBounds(scopeShape[2]) : boundingView(shapes);
-  const width = base[2] / current.zoom;
-  const height = base[3] / current.zoom;
-  const view = [
-    base[0] + (base[2] - width) / 2 + current.x,
-    base[1] + (base[3] - height) / 2 + current.y,
-    width,
-    height,
-  ].join(" ");
-  const focusable = cityCode ? [] : shapes.filter(([code]) => code in territories);
+  const baseBounds = useMemo(() => scopeShape?.[2] ?? meshBounds(shapes), [scopeShape, shapes]);
+  const base = fitMapBounds(baseBounds, viewport.width / viewport.height, cityCode ? 1.88 : 1.13);
+  const [left, top, width, height] = mapView(base, camera);
+  const view = [left, top, width, height].join(" ");
+  const focusable = useMemo(
+    () => shapes.filter(([code]) => code in territories && code !== cityCode),
+    [cityCode, shapes, territories],
+  );
   const activeCode = focusable.some(([code]) => code === keyboardCode)
     ? keyboardCode
     : focusable[0]?.[0];
-  const hovered = highlight ? territories[highlight] : undefined;
+  const hovered = highlight && territories[highlight.code];
+
+  useEffect(() => {
+    const svg = graphic.current;
+    if (!svg) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) setViewport({ width, height });
+    });
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
+
+  function updateCamera(next: MapCamera) {
+    gestureCamera.current = next;
+    setCamera(next);
+  }
 
   function zoomBy(factor: number) {
-    setCamera((previous) => {
-      const adjusted = previous.levelKey === levelKey ? previous : current;
-      const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, adjusted.zoom * factor));
-      return zoom === MIN_ZOOM ? { levelKey, zoom, x: 0, y: 0 } : { ...adjusted, zoom };
-    });
+    setHighlight(null);
+    updateCamera(moveMapCamera(base, gestureCamera.current, factor));
+  }
+
+  function normalized(point: MapPoint, svg: SVGSVGElement): MapPoint {
+    const rect = svg.getBoundingClientRect();
+    return { x: (point.x - rect.left) / rect.width, y: (point.y - rect.top) / rect.height };
   }
 
   function onMapPointerDown(event: PointerEvent<SVGSVGElement>) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (pointers.current.size >= 2) return;
     if (pointers.current.size === 0) moved.current = false;
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pointers.current.size > 1) {
+    if (pointers.current.size === 2) {
       moved.current = true;
       setDragging(true);
-      event.currentTarget.setPointerCapture(event.pointerId);
+      setHighlight(null);
+      for (const pointerId of pointers.current.keys()) {
+        event.currentTarget.setPointerCapture(pointerId);
+      }
     }
   }
 
@@ -116,27 +136,35 @@ export function GeographicMap({
     const before = pointers.current.get(event.pointerId);
     if (!before) return;
     const next = { x: event.clientX, y: event.clientY };
+    const svg = event.currentTarget;
     const other = [...pointers.current].find(([id]) => id !== event.pointerId)?.[1];
     if (other) {
       pointers.current.set(event.pointerId, next);
-      const beforeDistance = distance(before, other);
-      if (beforeDistance > 0) zoomBy(distance(next, other) / beforeDistance);
+      const span = distance(before, other);
+      if (span > 0) {
+        updateCamera(
+          moveMapCamera(
+            base,
+            gestureCamera.current,
+            distance(next, other) / span,
+            normalized(midpoint(before, other), svg),
+            normalized(midpoint(next, other), svg),
+          ),
+        );
+      }
       return;
     }
-    if (current.zoom === 1 || (!moved.current && distance(before, next) < 5)) return;
-    const rect = event.currentTarget.getBoundingClientRect();
+    if (!moved.current && distance(before, next) < MOVE_THRESHOLD) return;
     if (!moved.current) {
       moved.current = true;
       setDragging(true);
-      event.currentTarget.setPointerCapture(event.pointerId);
+      setHighlight(null);
+      svg.setPointerCapture(event.pointerId);
     }
     pointers.current.set(event.pointerId, next);
-    const unitsPerPixel = Math.max(width / rect.width, height / rect.height);
-    setCamera({
-      ...current,
-      x: Math.max(-base[2], Math.min(base[2], current.x + (before.x - next.x) * unitsPerPixel)),
-      y: Math.max(-base[3], Math.min(base[3], current.y + (before.y - next.y) * unitsPerPixel)),
-    });
+    updateCamera(
+      moveMapCamera(base, gestureCamera.current, 1, normalized(before, svg), normalized(next, svg)),
+    );
   }
 
   function endMapPointer(event: PointerEvent<SVGSVGElement>) {
@@ -144,18 +172,50 @@ export function GeographicMap({
     if (!pointers.current.size) setDragging(false);
   }
 
+  function resetCamera() {
+    setHighlight(null);
+    updateCamera(INITIAL_MAP_CAMERA);
+  }
+
+  function onMapKey(event: KeyboardEvent<SVGSVGElement>) {
+    if (event.target !== event.currentTarget) return;
+    if (["+", "=", "-", "0"].includes(event.key)) {
+      event.preventDefault();
+      if (event.key === "0") resetCamera();
+      else zoomBy(event.key === "-" ? 1 / ZOOM_STEP : ZOOM_STEP);
+      return;
+    }
+    const delta = {
+      ArrowLeft: { x: -0.19, y: 0 },
+      ArrowRight: { x: 0.19, y: 0 },
+      ArrowUp: { x: 0, y: -0.19 },
+      ArrowDown: { x: 0, y: 0.19 },
+    }[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    setHighlight(null);
+    updateCamera(
+      moveMapCamera(
+        base,
+        gestureCamera.current,
+        1,
+        { x: 0.5 + delta.x, y: 0.5 + delta.y },
+        { x: 0.5, y: 0.5 },
+      ),
+    );
+  }
+
   function handleShapeKey(event: KeyboardEvent<SVGPathElement>, code: string) {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      setHighlight(null);
       onDrill(code);
       return;
     }
-    const index = focusable.findIndex(([area]) => area === code);
-    const offset = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1;
     if (!["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Home", "End"].includes(event.key))
       return;
     event.preventDefault();
+    const index = focusable.findIndex(([area]) => area === code);
+    const offset = ["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1;
     const next =
       event.key === "Home"
         ? 0
@@ -168,83 +228,153 @@ export function GeographicMap({
     graphic.current?.querySelector<SVGPathElement>(`[data-geo-code="${nextCode}"]`)?.focus();
   }
 
+  function showTooltip(
+    code: string,
+    event: PointerEvent<SVGPathElement> | FocusEvent<SVGPathElement>,
+  ) {
+    const svg = graphic.current;
+    if (!svg || pointers.current.size) return;
+    const keyboard = !("pointerType" in event);
+    if (!keyboard && event.pointerType === "touch") return;
+    const box = keyboard ? event.currentTarget.getBoundingClientRect() : null;
+    const cursor = box
+      ? { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+      : { x: (event as PointerEvent).clientX, y: (event as PointerEvent).clientY };
+    const point = normalized(cursor, svg);
+    setHighlight({ code, x: point.x, y: point.y, keyboard });
+  }
+
+  const ordered = cityCode
+    ? [
+        ...shapes.filter(([code]) => code !== cityCode),
+        ...shapes.filter(([code]) => code === cityCode),
+      ]
+    : shapes;
+  const labelSize = (11 / viewport.width) * width;
+  const labelSlots: { x: number; y: number; radius: number }[] = [];
+  const labels = (cityCode ? [...ordered].reverse() : ordered).flatMap(
+    ([code, , bounds, [x, y]]) => {
+      const territory = territories[code];
+      const label = geographicStates[code]?.abbreviation ?? territory?.name;
+      if (!label || (!cityCode && code.length > 2 && bounds[2] - bounds[0] < labelSize * 6))
+        return [];
+      const radius = Math.max(1.3, label.length * 0.26) * labelSize;
+      if (
+        x - radius < left ||
+        x + radius > left + width ||
+        y < top + labelSize ||
+        y > top + height - labelSize ||
+        (code !== cityCode && bounds[2] - bounds[0] < radius) ||
+        labelSlots.some(
+          (slot) =>
+            Math.abs(slot.x - x) < slot.radius + radius && Math.abs(slot.y - y) < labelSize * 1.65,
+        )
+      )
+        return [];
+      labelSlots.push({ x, y, radius });
+      return [{ code, label, x, y }];
+    },
+  );
+
   return (
     <div className="geo-map-viewport">
+      <span id={helpId} className="sr-only">
+        Use as setas para mover o mapa, mais e menos para ajustar o zoom, e zero para reenquadrar.
+        Pressione Tab para explorar os territórios, setas para alternar e Enter para abrir.
+      </span>
       <motion.svg
         ref={graphic}
         role="group"
-        aria-label={`Mapa de ${location}. ${viewDescription}`}
+        tabIndex={0}
+        aria-label={`Mapa de ${location}`}
+        aria-describedby={helpId}
         viewBox={view}
-        animate={{ viewBox: view }}
-        initial={false}
-        transition={{ duration: reducedMotion || dragging ? 0 : 0.26, ease: [0.22, 1, 0.36, 1] }}
-        className={cn(
-          "geo-map-svg",
-          current.zoom > 1 && "geo-map-zoomed",
-          dragging && "geo-map-dragging",
-        )}
-        style={{ touchAction: current.zoom > 1 ? "none" : "pan-y" }}
+        animate={{ viewBox: view, opacity: 1 }}
+        initial={reducedMotion ? false : { opacity: 0.7 }}
+        transition={{ duration: reducedMotion || dragging ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}
+        className={cn("geo-map-svg", dragging && "geo-map-dragging")}
+        data-territory={levelKey}
         onPointerDown={onMapPointerDown}
         onPointerMove={onMapPointerMove}
         onPointerUp={endMapPointer}
         onPointerCancel={endMapPointer}
+        onLostPointerCapture={(event) => {
+          if (event.target === event.currentTarget) endMapPointer(event);
+        }}
         onPointerLeave={(event) => {
           if (!event.currentTarget.hasPointerCapture(event.pointerId)) endMapPointer(event);
-          setHighlight(null);
+          if (!highlight?.keyboard) setHighlight(null);
         }}
+        onKeyDown={onMapKey}
       >
         <defs>
           <pattern
             id={patternId}
             patternUnits="userSpaceOnUse"
-            width={width / 76}
-            height={width / 76}
+            width={labelSize * 0.65}
+            height={labelSize * 0.65}
           >
             <path
-              d={`M0,${width / 76} L${width / 76},0`}
+              d={`M0,${labelSize * 0.65} L${labelSize * 0.65},0`}
               className="geo-map-unavailable-line"
               strokeWidth="0.65"
               vectorEffect="non-scaling-stroke"
             />
           </pattern>
         </defs>
-        {shapes.map(([code, path]) => {
+        <g className="geo-map-background" aria-hidden="true" pointerEvents="none">
+          {backgroundShapes.map(([code, path]) => (
+            <path key={code} d={path} fillRule="evenodd" vectorEffect="non-scaling-stroke" />
+          ))}
+        </g>
+        {ordered.map(([code, path]) => {
           const territory = territories[code];
-          const value = values[code] ?? null;
-          const fill = geographicFillLevel(value, maximum);
-          const canSelect = Boolean(territory && !cityCode);
           const currentCity = code === cityCode;
+          const contextOnly = Boolean(cityCode && !currentCity);
+          const value = contextOnly ? null : (values[code] ?? null);
+          const fill = currentCity && value !== null ? 4 : geographicFillLevel(value, maximum);
+          const canSelect = Boolean(territory && !currentCity);
           return (
             <g key={code}>
               <path
                 d={path}
                 data-geo-code={code}
-                fill={`var(--geo-fill-${currentCity && !fill ? "selected" : fill})`}
+                fill={contextOnly ? "var(--geo-context-fill)" : `var(--geo-fill-${fill})`}
                 fillRule="evenodd"
                 className={cn(
                   "geo-map-shape",
                   canSelect && "geo-map-selectable",
+                  contextOnly && "geo-map-shape-context",
                   currentCity && "geo-map-city-selected",
                 )}
                 role={canSelect ? "button" : undefined}
                 tabIndex={canSelect ? (activeCode === code ? 0 : -1) : undefined}
-                aria-label={canSelect ? `${territory?.name}, ${valueLabel(value)}` : undefined}
-                onPointerEnter={territory ? () => setHighlight(code) : undefined}
-                onFocus={canSelect ? () => setHighlight(code) : undefined}
+                aria-label={
+                  territory
+                    ? `${territoryName(territory)}, ${contextOnly ? "Abrir município" : valueLabel(value)}`
+                    : undefined
+                }
+                onPointerEnter={territory ? (event) => showTooltip(code, event) : undefined}
+                onPointerLeave={
+                  territory
+                    ? () => {
+                        if (!highlight?.keyboard) setHighlight(null);
+                      }
+                    : undefined
+                }
+                onFocus={canSelect ? (event) => showTooltip(code, event) : undefined}
                 onBlur={canSelect ? () => setHighlight(null) : undefined}
                 onKeyDown={canSelect ? (event) => handleShapeKey(event, code) : undefined}
                 onClick={
                   canSelect
                     ? () => {
-                        if (moved.current) return;
-                        setHighlight(null);
-                        onDrill(code);
+                        if (!moved.current) onDrill(code);
                       }
                     : undefined
                 }
                 vectorEffect="non-scaling-stroke"
               />
-              {fill === 0 && (
+              {fill === 0 && !contextOnly && (
                 <path
                   d={path}
                   fill={`url(#${patternId})`}
@@ -256,19 +386,20 @@ export function GeographicMap({
             </g>
           );
         })}
-        {!cityCode && shapes.length === 27 && (
-          <g aria-hidden="true" pointerEvents="none" className="geo-map-labels">
-            {shapes.map(([code, , bounds, [x, y]]) => {
-              const state = geographicStates[code];
-              if (!state || bounds[2] - bounds[0] < width / 21) return null;
-              return (
-                <text key={code} x={x} y={y} fontSize={width / 51}>
-                  {state.abbreviation}
-                </text>
-              );
-            })}
-          </g>
-        )}
+        <g aria-hidden="true" pointerEvents="none" className="geo-map-labels">
+          {labels.map(({ code, label, x, y }) => (
+            <text
+              key={code}
+              x={x}
+              y={y}
+              fontSize={code === cityCode ? labelSize * 1.18 : labelSize}
+              className={code === cityCode ? "geo-map-label-selected" : undefined}
+              strokeWidth={labelSize * 0.26}
+            >
+              {label}
+            </text>
+          ))}
+        </g>
       </motion.svg>
 
       <div className="geo-map-tools" aria-label="Controles de zoom">
@@ -276,8 +407,8 @@ export function GeographicMap({
           type="button"
           title="Aproximar"
           aria-label="Aproximar"
-          disabled={current.zoom >= MAX_ZOOM}
-          onClick={() => zoomBy(1.36)}
+          disabled={camera.zoom >= MAX_MAP_ZOOM}
+          onClick={() => zoomBy(ZOOM_STEP)}
         >
           <Plus aria-hidden="true" className="size-4" />
         </button>
@@ -285,8 +416,8 @@ export function GeographicMap({
           type="button"
           title="Afastar"
           aria-label="Afastar"
-          disabled={current.zoom <= MIN_ZOOM}
-          onClick={() => zoomBy(1 / 1.36)}
+          disabled={camera.zoom <= MIN_MAP_ZOOM}
+          onClick={() => zoomBy(1 / ZOOM_STEP)}
         >
           <Minus aria-hidden="true" className="size-4" />
         </button>
@@ -294,17 +425,26 @@ export function GeographicMap({
           type="button"
           title="Enquadrar território"
           aria-label="Enquadrar território"
-          onClick={() => setCamera({ levelKey, zoom: 1, x: 0, y: 0 })}
+          onClick={resetCamera}
         >
           <LocateFixed aria-hidden="true" className="size-4" />
         </button>
       </div>
 
-      {hovered && !dragging && (
-        <div className="geo-map-tooltip" aria-hidden="true">
-          <p className="font-medium leading-4">{hovered.name}</p>
+      {hovered && highlight && !dragging && (
+        <div
+          className="geo-map-tooltip"
+          aria-hidden="true"
+          style={{
+            left: `clamp(0.65rem, ${highlight.x * 100}%, 100% - var(--geo-tooltip-width) - 3.7rem)`,
+            top: `clamp(0.65rem, ${highlight.y * 100}% + 0.65rem, 100% - 4.3rem)`,
+          }}
+        >
+          <p className="font-medium leading-4">{territoryName(hovered)}</p>
           <p className="mt-0.5 tabular-nums text-muted-foreground">
-            {valueLabel(values[hovered.code] ?? null)}
+            {cityCode && hovered.code !== cityCode
+              ? "Abrir município"
+              : valueLabel(values[hovered.code] ?? null)}
           </p>
         </div>
       )}

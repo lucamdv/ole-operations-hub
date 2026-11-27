@@ -90,6 +90,34 @@ test(
         ),
         first,
       );
+
+      await db.exec("RESET ROLE");
+      const cohortMigration = (await readdir(migrationDir)).find((file) =>
+        file.endsWith("_analytics_receipt_forecast_population.sql"),
+      );
+      assert.ok(cohortMigration, "migração de população prospectiva ausente");
+      await db.exec(await readFile(new URL(cohortMigration, migrationDir), "utf8"));
+      await db.exec("SET ROLE service_role");
+      assert.deepEqual((await db.query(`SELECT population FROM ${snapshot}`)).rows, [
+        { population: null },
+      ]);
+      const insertCohort = (json) =>
+        insert(550)
+          .replace("estimated_usd_cents, status", "estimated_usd_cents, status, population")
+          .replace("'partial')", `'partial', '${json}')`);
+      await assert.rejects(db.query(insertCohort("{}")), { code: "23514" });
+      assert.equal((await db.query(insertCohort("[]"))).rows.length, 0);
+      await assert.rejects(db.query(`UPDATE ${snapshot} SET population = '[]'`), { code: "42501" });
+      await db.exec("SET ROLE authenticated");
+      await assert.rejects(db.query(`SELECT population FROM ${snapshot}`), { code: "42501" });
+      await db.exec("RESET ROLE");
+      await db.exec(`DELETE FROM ${snapshot}`);
+      await db.exec("SET ROLE service_role");
+      const sample = '[{"key":"billing:fixture:1","dueDate":"2026-11-10","date":null,"usdCents":750}]';
+      assert.equal((await db.query(insertCohort(sample))).rows.length, 1);
+      assert.deepEqual((await db.query(`SELECT population FROM ${snapshot}`)).rows, [
+        { population: JSON.parse(sample) },
+      ]);
     } finally {
       await db.close();
     }
@@ -147,11 +175,15 @@ test("mantém ausências, projeções parciais e caixa por competência na compa
       thresholdDays: 10,
     },
   ];
-  assert.deepEqual(compareReceiptForecastMonths(evidence, initial, 10), [
+  const rows = compareReceiptForecastMonths(evidence, initial, 10);
+  assert.deepEqual(rows.map(({ curve, ...row }) => row), [
     {
       month: "2026-10",
       initial: null,
       revised: null,
+      remaining: null,
+      remainingInCohort: false,
+      cohort: null,
       realized: { usdCents: 300, status: "partial" },
     },
     {
@@ -163,7 +195,10 @@ test("mantém ausências, projeções parciais e caixa por competência na compa
         status: "complete",
         thresholdDays: 10,
       },
-      revised: {
+      revised: null,
+      cohort: null,
+      remainingInCohort: false,
+      remaining: {
         asOf: reference,
         usdCents: 600,
         estimatedUsdCents: 80,
@@ -175,7 +210,10 @@ test("mantém ausências, projeções parciais e caixa por competência na compa
     {
       month: "2026-12",
       initial: null,
-      revised: {
+      revised: null,
+      cohort: null,
+      remainingInCohort: false,
+      remaining: {
         asOf: reference,
         usdCents: 100,
         estimatedUsdCents: 100,
@@ -184,6 +222,12 @@ test("mantém ausências, projeções parciais e caixa por competência na compa
       },
       realized: null,
     },
-    { month: "2027-01", initial: null, revised: null, realized: null },
+    { month: "2027-01", initial: null, revised: null, remaining: null, remainingInCohort: false, realized: null, cohort: null },
   ]);
+  assert.deepEqual(rows[1].curve.find(({ date }) => date === reference), {
+    date: reference, initialUsdCents: null, revisedUsdCents: null, realizedUsdCents: 650,
+  });
+  assert.equal(rows[1].curve.find(({ date }) => date > reference).realizedUsdCents, null);
+  assert.equal(rows[0].curve.at(-1).realizedUsdCents, 300);
+  assert.deepEqual(rows[2].curve, []);
 });

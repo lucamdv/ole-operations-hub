@@ -18,3 +18,9 @@ O join documental recupera `id_parcela_origem` e `id_parcela_auxiliar`. Ambos se
 As descrições explícitas de substituição do A e o alvo de um C anterior compatível já identificam sucessoras. A confirmação complementar usa a [configuração por ambiente](ambientes.md) e ainda exige um C compatível. Descrições explícitas conflitantes deixam a cadeia em revisão. Sequências semelhantes ficam sem inferência automática.
 
 Cada parcela é confrontada com o USD de seu próprio documento. Em uma cadeia comprovada, a versão aberta já substituída pode conservar o estado documental se seu valor de cobrança divergir. Essa divergência permanece em revisão. A análise usa somente o valor comprovado da sucessora no saldo vigente ou no pagamento feito nela. Duas quitações na mesma cadeia continuam exigindo compatibilidade de valores e preservam a competência original. [Regra de identidade](identidade-obrigacoes.md) · [Registro separado sobre Repasses](observacao-repasses.md)
+
+## Cobertura dos dois recortes de quitação
+
+O levantamento de 26 cadeias parte de sucessoras com descrição explícita compatível e um cancelamento anterior cujo alvo confere. Nesse universo, uma cadeia tinha quitação registrada nas duas versões. A investigação anterior partiu de colisões de parcela, vencimento e sinais documentais em grupos mais amplos. Encontrou sete grupos investigados com substituição e múltiplas quitações. Os denominadores e as unidades de análise são diferentes.
+
+O primeiro recorte mede a cobertura do vínculo confirmado pelo texto e pelo alvo documental. O segundo ajuda a encontrar vínculos que exigem outra comprovação, como a confirmação operacional registrada por ambiente. A RN-08 preserva o caixa original apenas quando a identidade econômica e o pagamento são comprovados, independentemente da proximidade entre datas. Sem prova suficiente, a conciliação sinaliza a pendência. G31 mantém as duas cadeias independentes.

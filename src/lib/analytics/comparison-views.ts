@@ -10,6 +10,7 @@ import { ANALYTICS_MODULES, type AnalyticsChartId } from "./module-config.ts";
 
 export interface ComparisonChartState {
   id: AnalyticsChartId;
+  instanceKey?: string;
   range: DateRangeState;
   zoom: number;
   contractStates?: PortfolioState[];

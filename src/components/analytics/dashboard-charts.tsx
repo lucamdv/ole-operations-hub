@@ -21,7 +21,10 @@ import { ContractScopeFilter } from "@/components/analytics/contract-scope-filte
 import { FinancialEvidencePanel } from "@/components/analytics/financial-evidence-panel";
 import { PeriodFilter, type PanelPeriodControl } from "@/components/analytics/contextual-filters";
 import { PortfolioAgeContent, PortfolioProfessionsPanel, PortfolioStatusContent } from "@/components/analytics/portfolio-profile-panels";
+import { PortfolioHistoryPanel } from "@/components/analytics/portfolio-history-panel";
 import { ReceiptComparisonPanel } from "@/components/analytics/receipt-comparison-panel";
+import { InconsistencyRatePanel, OperationalRecurrencePanel } from "@/components/analytics/operational-audit-charts";
+import { OperationalCorrectionHistogram, OperationalIssuanceChart } from "@/components/analytics/operational-emission-charts";
 import { ReceiptForecastCaptureAction } from "@/components/analytics/receipt-forecast-capture-action";
 import { useContractScope, type ContractScopeProps } from "@/hooks/use-contract-scope";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -67,6 +70,13 @@ const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "category
     thumbnail: [35, 72, 48, 86, 54],
   },
   {
+    id: "inconsistencyRate",
+    title: "Taxa de Inconsistências",
+    description: "Apólices reprovadas sobre unidades auditadas nas execuções elegíveis.",
+    chartType: "Indicadores",
+    thumbnail: [30, 25, 40, 28, 20],
+  },
+  {
     id: "corrections",
     title: "Endossos de correção por apólice",
     description: "Distribuição dinâmica das correções na carteira.",
@@ -79,6 +89,20 @@ const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "category
     description: "Apólices, A de fatura, A de correção e C.",
     chartType: "Barras",
     thumbnail: [42, 64, 53, 78, 68],
+  },
+  {
+    id: "portfolioHistory",
+    title: "Evolução da carteira ativa",
+    description: "Série de posições contratuais registradas.",
+    chartType: "Composto",
+    thumbnail: [28, 45, 52, 61, 64],
+  },
+  {
+    id: "delinquencyHistory",
+    title: "Evolução da inadimplência",
+    description: "Cobertura e inadimplência das apólices ativas em cada posição.",
+    chartType: "Composto",
+    thumbnail: [48, 35, 39, 30, 25],
   },
   {
     id: "portfolioStatus",
@@ -1400,9 +1424,9 @@ function GeographyChart({ aggregates, ...selection }: { aggregates: AnalyticsAgg
   const scope = useContractScope("geography", selection);
   return (
     <AnalyticsCard title="Inteligência Geográfica" actions={<ContractScopeFilter {...scope} />} className="shadow-none">
-      {aggregates.geography
-        ? <Suspense fallback={<EmptyChart text="Carregando mapa…" />}><GeographicIntelligence aggregates={aggregates.geography} contractStates={scope.states} /></Suspense>
-        : <EmptyChart text="Dados territoriais ainda indisponíveis." />}
+      <Suspense fallback={<EmptyChart text="Carregando mapa…" />}>
+        <GeographicIntelligence aggregates={aggregates.geography} contractStates={scope.states} />
+      </Suspense>
     </AnalyticsCard>
   );
 }
@@ -1662,6 +1686,16 @@ export function AnalyticsChartView({
           {...contractScope}
         />
       );
+    case "portfolioHistory":
+    case "delinquencyHistory":
+      return (
+        <AnalyticsCard
+          title={id === "portfolioHistory" ? "Evolução da carteira ativa" : "Evolução da inadimplência"}
+          className="shadow-none"
+        >
+          <PortfolioHistoryPanel delinquency={id === "delinquencyHistory"} bounds={bounds} />
+        </AnalyticsCard>
+      );
     case "financialHealth":
       return <FinancialHealthPanel aggregates={aggregates} />;
     case "collection":
@@ -1689,6 +1723,24 @@ export function AnalyticsChartView({
     case "repasse":
       return <RepasseChart aggregates={aggregates} bounds={bounds} />;
     case "recurrence":
+      if (aggregates.observedIssuances) {
+        const [year, month] = recurrenceMonth.split("-").map(Number);
+        const monthly = {
+          from: `${recurrenceMonth}-01`,
+          to: new Date(Date.UTC(year!, month!, 0)).toISOString().slice(0, 10),
+        };
+        const monthAction = monthControl ?? (onRecurrenceMonthChange && (
+          <label className="grid gap-2 text-xs font-medium">
+            Mês da auditoria
+            <input className="min-h-11 rounded-md border border-border bg-surface px-2"
+              type="month" value={recurrenceMonth}
+              onChange={(event) => event.target.value && onRecurrenceMonthChange(event.target.value)} />
+          </label>
+        ));
+        return <AnalyticsCard title="Reincidências por tipo de erro" actions={monthAction} className="shadow-none">
+          <OperationalRecurrencePanel bounds={monthly} />
+        </AnalyticsCard>;
+      }
       return (
         <RecurrencePanel
           recurrence={recurrence}
@@ -1698,9 +1750,17 @@ export function AnalyticsChartView({
           monthControl={monthControl}
         />
       );
+    case "inconsistencyRate":
+      return <AnalyticsCard title="Taxa de Inconsistências" className="shadow-none">
+        <InconsistencyRatePanel bounds={bounds} />
+      </AnalyticsCard>;
     case "corrections":
-      return <CorrectionHistogram aggregates={aggregates} bounds={bounds} />;
+      return aggregates.observedIssuances
+        ? <AnalyticsCard title="Endossos de correção por apólice" className="shadow-none"><OperationalCorrectionHistogram aggregates={aggregates} bounds={bounds} /></AnalyticsCard>
+        : <CorrectionHistogram aggregates={aggregates} bounds={bounds} />;
     case "issuances":
-      return <IssuancesChart aggregates={aggregates} bounds={bounds} />;
+      return aggregates.observedIssuances
+        ? <AnalyticsCard title="Emissões por mês e por tipo" className="shadow-none"><OperationalIssuanceChart aggregates={aggregates} bounds={bounds} /></AnalyticsCard>
+        : <IssuancesChart aggregates={aggregates} bounds={bounds} />;
   }
 }

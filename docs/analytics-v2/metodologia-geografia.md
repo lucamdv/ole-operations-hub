@@ -1,19 +1,21 @@
 # Inteligência Geográfica
 
-O mapa parte do Brasil por UF e abre a malha municipal da UF selecionada. O recorte de município mostra a fronteira, a população residente e o agregado da perspectiva selecionada quando publicável. A posição contratual começa em Ativas. O filtro DP-22 se aplica às métricas da carteira, inclusive no ranking e na navegação por teclado. A população residente tem sua própria referência.
+O mapa parte do Brasil por UF e abre a malha municipal da UF selecionada. O recorte municipal realça o território selecionado e desenha os limites públicos das áreas próximas, incluindo municípios de outra UF quando a malha intercepta o enquadramento local. O painel mostra a população residente e o agregado da perspectiva selecionada quando publicável. A posição contratual começa em Ativas. O filtro DP-22 se aplica às métricas da carteira, inclusive ao ranking, à legenda, à dica de leitura e à navegação por teclado. A população residente tem sua própria referência.
+
+A busca aceita nomes, siglas de UF e códigos IBGE. O caminho Brasil → UF → município, as áreas do mapa e a lista de municípios próximos permitem avançar e voltar entre níveis. O mapa dispõe de arraste, pinça, botões de zoom e reenquadramento, navegação por teclado e tela cheia. Os limites vizinhos são uma camada cartográfica neutra. A lista ordena até quatro municípios pelo ponto de rótulo da malha e serve à navegação territorial. Essa distância aproximada não indica fronteira compartilhada.
 
 ## Métricas da posição atual
 
-| Perspectiva | Fonte e elegibilidade |
-| --- | --- |
-| Capital segurado | Soma parcial dos limites máximos de apólice comprovados em USD. O campo `policies.proposta.limite_maximo_apolice` fornece um limite por apólice. Os valores das coberturas e os endossos ficam fora da soma. |
-| Quantidade de apólices | Contagem de apólices distintas da posição corrente no território reconhecido. |
-| Taxa de inadimplência | Apólices ativas classificadas como `INADIMPLENTE`, divididas pela base ativa classificada. A taxa fica vazia quando a seleção exclui Ativas ou quando a solicitação usa limiar diferente da configuração canônica de 10 dias. A restrição evita inferência por diferença entre limiares. |
-| Quantidade de segurados | A deduplicação entre apólices aguarda evidência da identidade transversal no contrato da fonte ou em repetição confirmada. |
-| Prêmio mensal | Aguarda contrato de composição e periodicidade em USD para comparação de apólices mensais e anuais. |
-| Valor inadimplente | Aguarda atribuição ao território no servidor a partir de saldo por obrigação já conciliado. |
-| Sinistralidade | Aguarda fonte conciliada de sinistros e denominador de exposição. |
-| População residente | Estimativa do IBGE com referência em 01/07/2026 e revisão de 29/10/2026. [Planilha IBGE](https://ftp.ibge.gov.br/Estimativas_de_Populacao/Estimativas_2026/POP2026_20261029.ods) |
+| Perspectiva             | Fonte e elegibilidade                                                                                                                                                                                                                                                                    |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Capital segurado        | Soma parcial dos limites máximos de apólice comprovados em USD. O campo `policies.proposta.limite_maximo_apolice` fornece um limite por apólice. Os valores das coberturas e os endossos ficam fora da soma.                                                                             |
+| Quantidade de apólices  | Contagem de apólices distintas da posição corrente no território reconhecido.                                                                                                                                                                                                            |
+| Taxa de inadimplência   | Apólices ativas classificadas como `INADIMPLENTE`, divididas pela base ativa classificada. A taxa fica vazia quando a seleção exclui Ativas ou quando a solicitação usa limiar diferente da configuração canônica de 10 dias. A restrição evita inferência por diferença entre limiares. |
+| Quantidade de segurados | A deduplicação entre apólices aguarda evidência da identidade transversal no contrato da fonte ou em repetição confirmada.                                                                                                                                                               |
+| Prêmio mensal           | Aguarda contrato de composição e periodicidade em USD para comparação de apólices mensais e anuais.                                                                                                                                                                                      |
+| Valor inadimplente      | Aguarda atribuição ao território no servidor a partir de saldo por obrigação já conciliado.                                                                                                                                                                                              |
+| Sinistralidade          | Aguarda fonte conciliada de sinistros e denominador de exposição.                                                                                                                                                                                                                        |
+| População residente     | Estimativa do IBGE com referência em 01/07/2026 e revisão de 29/10/2026. [Planilha IBGE](https://ftp.ibge.gov.br/Estimativas_de_Populacao/Estimativas_2026/POP2026_20261029.ods)                                                                                                         |
 
 Histórico e recorte por cobertura dependem de posição efetiva e de metodologia de limites por cobertura. O mapa de calor intramunicipal aguarda uma fonte espacial agregada e validada. A cartografia municipal usa apenas limites públicos. Não há envio de endereços a terceiros, captura de coordenadas de residentes ou associação do mapa a apólices individuais.
 
@@ -33,11 +35,11 @@ O aplicativo carrega somente a malha correspondente à navegação em arquivos d
 
 Para reproduzir os arquivos, disponibilize um diretório local com os seguintes downloads públicos e execute `py -3 scripts/generate-analytics-geography.py <diretório>`.
 
-| Arquivo de entrada | Origem |
-| --- | --- |
-| `v4-BR.json` | [Brasil com subdivisão UF](https://servicodados.ibge.gov.br/api/v4/malhas/paises/BR?formato=application%2Fvnd.geo%2Bjson&qualidade=minima&intrarregiao=UF) |
-| `v4-<UF>.json` | `/api/v4/malhas/estados/<código IBGE da UF>` com os parâmetros `formato=application%2Fvnd.geo%2Bjson&qualidade=minima&intrarregiao=municipio`. [Exemplo Ceará](https://servicodados.ibge.gov.br/api/v4/malhas/estados/23?formato=application%2Fvnd.geo%2Bjson&qualidade=minima&intrarregiao=municipio) |
-| `municipios.json` | [API Localidades do IBGE](https://servicodados.ibge.gov.br/api/v1/localidades/municipios) |
-| `pop2026.ods` | [Estimativa revisada de 2026](https://ftp.ibge.gov.br/Estimativas_de_Populacao/Estimativas_2026/POP2026_20261029.ods) |
+| Arquivo de entrada | Origem                                                                                                                                                                                                                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `v4-BR.json`       | [Brasil com subdivisão UF](https://servicodados.ibge.gov.br/api/v4/malhas/paises/BR?formato=application%2Fvnd.geo%2Bjson&qualidade=minima&intrarregiao=UF)                                                                                                                                             |
+| `v4-<UF>.json`     | `/api/v4/malhas/estados/<código IBGE da UF>` com os parâmetros `formato=application%2Fvnd.geo%2Bjson&qualidade=minima&intrarregiao=municipio`. [Exemplo Ceará](https://servicodados.ibge.gov.br/api/v4/malhas/estados/23?formato=application%2Fvnd.geo%2Bjson&qualidade=minima&intrarregiao=municipio) |
+| `municipios.json`  | [API Localidades do IBGE](https://servicodados.ibge.gov.br/api/v1/localidades/municipios)                                                                                                                                                                                                              |
+| `pop2026.ods`      | [Estimativa revisada de 2026](https://ftp.ibge.gov.br/Estimativas_de_Populacao/Estimativas_2026/POP2026_20261029.ods)                                                                                                                                                                                  |
 
 As habilidades Apple Design, Frontend Design e UI/UX Pro Max orientaram navegação territorial, hierarquia e interação. Analyze Data Quality e Design KPIs foram usadas na revisão de fontes, abrangência e denominadores. Superpowers orientou casos sintéticos de segurança por diferença e a verificação da integração.

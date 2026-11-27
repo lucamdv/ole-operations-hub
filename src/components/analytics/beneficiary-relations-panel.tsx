@@ -13,6 +13,7 @@ import {
 import type { PortfolioState } from "@/lib/analytics/contract-scope";
 import { formatInt, formatUSD } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { AnalyticsDataTable } from "./analytics-data-table";
 
 const percent = new Intl.NumberFormat("pt-BR", {
   style: "percent",
@@ -120,6 +121,32 @@ export function BeneficiaryRelationsPanel({
           />
         </div>
       )}
+      {[
+        {
+          title: "Beneficiários por parentesco",
+          base: summary.identifiedBeneficiaries,
+          rows: summary.beneficiaries,
+        },
+        {
+          title: "Apólices por parentesco",
+          base: summary.eligiblePolicies,
+          rows: summary.policies,
+        },
+      ].map(({ title, base, rows }) => (
+        <AnalyticsDataTable
+          key={title}
+          table={{
+            title,
+            scope: [
+              states.join(", ") || "Sem situações selecionadas",
+              "Posição em " + referenceDate,
+              "Base: " + base,
+            ],
+            columns: ["Parentesco", "Quantidade", "Participação (%)"],
+            rows: rows.map(({ label, count, share }) => [label, count, share * 100]),
+          }}
+        />
+      ))}
       {capital && hasPolicies && <BeneficiaryCapitalPanel data={capital} states={states} />}
 
       <div className="mt-5 space-y-1 border-t border-border pt-2 text-xs leading-5 text-muted-foreground">
@@ -190,6 +217,26 @@ function BeneficiaryCapitalPanel({
           total.allocatedPolicies < total.observedPolicies &&
           " Total parcial."}
       </p>
+      {total.reviewPolicies > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {formatInt(total.reviewPolicies)} apólice(s) segregada(s) por divergência em endosso
+          posterior.
+        </p>
+      )}
+      <AnalyticsDataTable
+        table={{
+          title:
+            coverage === "basicDeath"
+              ? "Cobertura básica de morte"
+              : "Adicional de morte acidental",
+          scope: [
+            states.join(", "),
+            `${total.allocatedPolicies} de ${total.observedPolicies} apólices com rateio; ${total.reviewPolicies} em revisão`,
+          ],
+          columns: ["Parentesco", "Capital alocado (USD)", "Participação (%)"],
+          rows: total.rows.map(({ label, count, share }) => [label, count / 100, share * 100]),
+        }}
+      />
       {total.rows.length ? (
         <>
           <p className="text-sm font-semibold tabular-nums">
@@ -215,7 +262,7 @@ function BeneficiaryCapitalPanel({
       )}
       <p className="text-xs leading-5 text-muted-foreground">
         Capital registrado na proposta da apólice, em USD. Cada cobertura é apresentada
-        separadamente.
+        separadamente. Divergências documentais conhecidas ficam fora do total.
       </p>
     </section>
   );

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   deriveGeographicAnalytics,
@@ -175,4 +176,35 @@ test("população residente oficial é independente da seleção contratual", ()
   assert.equal(br, 214_211_951);
   assert.equal(geographicMunicipalities["5101837"].name, "Boa Esperança do Norte");
   assert.equal(readGeographicMetric(undefined, "23", "population", []), 9_302_211);
+});
+
+test("o enquadramento de Teresina inclui malhas públicas de municípios próximos de outra UF", async () => {
+  const { municipalContextBounds, shapesInBounds } =
+    await import("../src/lib/analytics/geography-viewport.ts");
+  const mesh = (code) =>
+    JSON.parse(
+      readFileSync(new URL(`../public/analytics-geography/${code}.json`, import.meta.url)),
+    );
+  const teresina = mesh("22").find(([code]) => code === "2211001");
+  const context = municipalContextBounds(teresina[2]);
+  const stateCodes = shapesInBounds(mesh("BR"), context).map(([code]) => code);
+  assert.ok(stateCodes.includes("21"), "Maranhão");
+  assert.ok(stateCodes.includes("22"), "Piauí");
+  assert.ok(!stateCodes.includes("35"), "São Paulo é distante");
+  const cityCodes = shapesInBounds(mesh("21"), context).map(([code]) => code);
+  assert.ok(cityCodes.includes("2112209"), "Timon");
+  assert.ok(!cityCodes.includes("2111300"), "São Luís é distante");
+});
+
+test("o zoom conserva a coordenada sob a pinça e limita o afastamento", async () => {
+  const { moveMapCamera, mapView } = await import("../src/lib/analytics/geography-viewport.ts");
+  const base = [0, 0, 600, 400];
+  const anchor = { x: 0.25, y: 0.65 };
+  const nextAnchor = { x: 0.29, y: 0.69 };
+  const adjusted = moveMapCamera(base, { x: 0, y: 0, zoom: 1 }, 2, anchor, nextAnchor);
+  const [left, top, width, height] = mapView(base, adjusted);
+  assert.ok(Math.abs(left + nextAnchor.x * width - anchor.x * base[2]) < 0.0001);
+  assert.ok(Math.abs(top + nextAnchor.y * height - anchor.y * base[3]) < 0.0001);
+  const zoomOut = moveMapCamera(base, adjusted, 0.001, anchor, anchor);
+  assert.equal(zoomOut.zoom, 0.78);
 });

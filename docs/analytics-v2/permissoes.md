@@ -22,3 +22,7 @@ A suíte do PostgreSQL 17.5 descartável passou em 32 verificações, incluindo 
 ## Expectativa inicial de recebimentos
 
 A leitura da comparação usa a mesma sessão e o mesmo escopo dos agregados atuais. O registro prospectivo usa a verificação de admin existente, com escopo `homolog` em desenvolvimento ou Preview. No banco, o papel de serviço pode ler e inserir somente na tabela adicional. Os papéis anônimo e autenticado ficam sem acesso direto a essa tabela. A migration descarta privilégios padrão da relação recém-criada e concede apenas as operações necessárias. Os ensaios de RLS e ACL usam papéis sintéticos em PostgreSQL descartável.
+
+## Exploração e posições da carteira
+
+Tabelas de exploração e exportações novas usam agregados já autorizados e os filtros do painel. As quatro capacidades continuam distintas: leitura, detalhamento agregado, exportação e captura. Nenhum papel vigente ganhou acesso direto às relações prospectivas. A captura de posição da carteira usa a mesma verificação de admin e guarda de ambiente da previsão mensal. A relação nova está restrita a `homolog`.
