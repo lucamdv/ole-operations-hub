@@ -50,3 +50,19 @@ Apple Design guiou a abertura progressiva dos controles, foco e apresentação. 
 A revisão local encontrou excesso de espaço quando a taxa de inconsistências tem apenas um período apurado. A tela agora usa uma leitura compacta nesse caso. Nos demais recortes, mantém a série. A revisão do navegador conferiu tabela de exploração, apresentação e os quatro formatos de arquivo. A evidência visual usa dados sintéticos. As malhas públicas do IBGE são as mesmas usadas pelo painel.
 
 A [matriz](rastreabilidade.md) registra as dependências de cada módulo. O protocolo [Homologação](homologacao.md) diferencia ACL em PostgreSQL descartável, autenticação Supabase em ambiente isolado e verificação de runtime no Preview. O PR de homologação depende de um destino isolado confirmado.
+
+## Evidência local de 27/11/2026
+
+| Verificação | Resultado |
+| --- | --- |
+| Suite estática com banco descartável obrigatório | 504 passaram, sem falhas ou omissões |
+| Regressão focada de Analytics e das relações prospectivas | 59 passaram, sem falhas ou omissões |
+| Typecheck e lint | Typecheck aprovado. Lint com 24 avisos e zero erros. |
+| Build e smokes | Build Vite/Nitro gerado. Os cinco smokes em loopback passaram, incluindo as rejeições de callbacks e do scheduler sem autorização. O build relatou aviso de tamanho em bundles. |
+| Navegador com dados sintéticos | 14 capturas em 1366×768 e 390×844, com escopos operacionais, tabela, apresentação, histórico, Teresina e Timon e curva de recebimentos. |
+| Downloads no navegador | Excel, SVG, PNG e PDF baixados e formato verificado. |
+| Fontes reais | Consultas agregadas somente leitura para cobertura de auditoria, relação entre executadas e reprovadas e divergências de propostas e endossos. |
+| Supabase Auth local | Ensaio preparado. O gateway local aguardava a disponibilização da imagem PostgreSQL exigida pela CLI, e a verificação de readiness expirou. |
+| Preview e homologação | Pendentes a confirmação de destino isolado e a execução com sessões admin, manager e user. |
+
+As capturas e os logs sanitizados ficam na pasta de saída local do ensaio. Os ensaios de ACL em banco descartável e as capturas com fixtures não substituem a verificação hospedada. O [protocolo](homologacao.md) contém o procedimento de retomada, as superfícies a verificar e o critério de isolamento.
