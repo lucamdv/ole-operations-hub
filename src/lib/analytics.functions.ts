@@ -1,6 +1,7 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { deriveBeneficiaryCapital, type BeneficiaryCapitalByState } from "@/lib/analytics/beneficiary-capital";
 import {
   deriveBeneficiaryRelationsByState,
   type BeneficiaryRelationsByState,
@@ -17,7 +18,12 @@ import {
 } from "@/lib/analytics/repasse-rules";
 import { derivePaidActivePremiums } from "@/lib/analytics/paid-active";
 import { buildFinancialReadModel, type FinancialReadModel } from "@/lib/analytics/financial-read-model";
-import { documentLineageId } from "@/lib/analytics/document-lineage";
+import { readApprovedPredecessors } from "@/lib/analytics/approved-replacements";
+import type { GeographicAnalytics } from "@/lib/analytics/geography";
+import type { PortfolioProfile } from "@/lib/analytics/portfolio-profile-summary";
+import type { ReceiptForecastComparison } from "@/lib/analytics/receipt-forecast-store.server";
+import type { CollectionBounds } from "@/lib/analytics/collection-position";
+import { isCivilDate } from "@/lib/analytics/date-filter";
 import {
   classifyAEndorsements,
   deriveFinancialHealth,
@@ -32,6 +38,7 @@ import {
 } from "@/lib/analytics/dashboard-core";
 import { dedupeBillingRecords, type BillingRecord } from "@/lib/billing/status";
 import { policyEndorsementSignal, translateProposta } from "@/lib/excelsior/translate";
+import { DEFAULT_KPI_TARGETS } from "@/lib/kpis/derive";
 import { derivePolicyStatus, type PolicyEndorsementSignal, type PolicyStatus } from "@/lib/policies/status";
 
 export interface IssuanceBucket {
@@ -52,10 +59,15 @@ export interface AnalyticsAggregates {
   financialHealth: FinancialHealth;
   documentaryCollection: DocumentaryCollection;
   financialEvidence?: FinancialReadModel;
+  receiptComparison?: ReceiptForecastComparison[];
+  receiptCaptureAvailable?: boolean;
   repasseByMonth: RepasseBucket[];
   portfolioStatus: PortfolioStatusSummary;
+  portfolioProfile?: PortfolioProfile;
+  geography?: GeographicAnalytics;
   policyAges: PolicyAgePoint[];
   beneficiaryRelationsByState: BeneficiaryRelationsByState;
+  beneficiaryCapitalByState?: BeneficiaryCapitalByState;
   coveragePremiums: CoveragePremiumPoint[];
   coveragePremiumsByState: Record<PortfolioState, CoveragePremiumPoint[]>;
 }
@@ -84,28 +96,10 @@ const AnalyticsInputSchema = z.object({
   delinquencyDays: z.number().int().min(1).max(365).default(10),
 });
 
-const ApprovedReplacementSchema = z.array(z.object({
-  policyNumber: z.string().regex(/^\d{7,40}$/),
-  successorNumber: z.string().regex(/^\d{1,6}$/),
-  predecessorNumber: z.string().regex(/^\d{1,6}$/),
-})).max(200);
-
-function readApprovedPredecessors(raw: string | undefined) {
-  const approved = new Map<string, string>();
-  if (!raw) return approved;
-  try {
-    const rows = ApprovedReplacementSchema.safeParse(JSON.parse(raw));
-    if (!rows.success) return approved;
-    for (const { policyNumber, successorNumber, predecessorNumber } of rows.data) {
-      const successor = documentLineageId(policyNumber, successorNumber);
-      if (!successor || approved.has(successor)) return new Map<string, string>();
-      approved.set(successor, predecessorNumber);
-    }
-  } catch {
-    return new Map<string, string>();
-  }
-  return approved;
-}
+const CollectionPositionInputSchema = AnalyticsInputSchema.extend({
+  from: z.string().refine(isCivilDate).nullable(),
+  to: z.string().refine(isCivilDate).nullable(),
+}).refine(({ from, to }) => !from || !to || from <= to);
 
 const PAGE_SIZE = 1_000;
 
@@ -174,8 +168,25 @@ function normalizedText(value: unknown) {
 export const getAnalyticsAggregates = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((value: z.infer<typeof AnalyticsInputSchema>) => AnalyticsInputSchema.parse(value))
-  .handler(async ({ data }): Promise<AnalyticsAggregates> => {
+  .handler(({ data }) => loadAnalyticsAggregates(data));
+
+export const getAnalyticsCollectionPosition = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: z.infer<typeof CollectionPositionInputSchema>) =>
+    CollectionPositionInputSchema.parse(value))
+  .handler(async ({ data: { delinquencyDays, from, to } }) => {
+    const result = await loadAnalyticsAggregates({ delinquencyDays }, { from, to });
+    return result.financialEvidence?.collection ?? null;
+  });
+
+export const loadAnalyticsAggregates = createServerOnlyFn(
+  async (
+    data: z.infer<typeof AnalyticsInputSchema>,
+    collectionBounds?: CollectionBounds,
+  ): Promise<AnalyticsAggregates> => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { getOperationalContext } = await import("@/lib/environment/context.server");
+    const operationalContext = getOperationalContext();
 
     const [policies, emissions, billing] = await Promise.all([
       readAllPages<PolicyRow>((from, to) =>
@@ -407,6 +418,26 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
       coverageBuckets: portfolio.coveragePremiums.length,
     });
 
+    const financialEvidence = buildFinancialReadModel(policies, emissions, dedupedBilling, {
+      asOf: referenceDate,
+      thresholdDays: financialHealth.thresholdDays,
+      policyStatuses,
+      approvedPredecessors: readApprovedPredecessors(process.env, operationalContext),
+      collectionBounds,
+    });
+    const [{ derivePortfolioProfile }, { deriveGeographicAnalytics }, receiptStore] = await Promise.all([
+      import("@/lib/analytics/portfolio-profile"),
+      import("@/lib/analytics/geography.server"),
+      import("@/lib/analytics/receipt-forecast-store.server"),
+    ]);
+    const captureAvailable = operationalContext.scope === "homolog" &&
+      operationalContext.environment !== "production";
+    const initial = await receiptStore.readInitialReceiptForecasts();
+    const beneficiaryPolicies = policies.map((policy) => ({
+      state: contractStateOf(policyStatuses.get(policy.numero_apolice)!),
+      proposta: recordFrom(policy.proposta),
+    }));
+
     return {
       issuancesByMonth,
       correctionsByPolicy: classifiedA.correctionsByPolicy,
@@ -417,25 +448,38 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
         financialHealth.thresholdDays,
         policyStatuses,
       ),
-      financialEvidence: buildFinancialReadModel(policies, emissions, dedupedBilling, {
-        asOf: referenceDate,
-        thresholdDays: financialHealth.thresholdDays,
-        policyStatuses,
-        approvedPredecessors: readApprovedPredecessors(process.env.ANALYTICS_APPROVED_REPLACEMENTS),
-      }),
+      financialEvidence,
+      receiptComparison: receiptStore.compareReceiptForecastMonths(
+        financialEvidence, initial, financialHealth.thresholdDays,
+      ),
+      receiptCaptureAvailable: captureAvailable,
       repasseByMonth,
       portfolioStatus: portfolio.status,
-      policyAges: portfolio.policyAges,
-      beneficiaryRelationsByState: deriveBeneficiaryRelationsByState(
-        policies.map((policy) => ({
-          state: contractStateOf(policyStatuses.get(policy.numero_apolice)!),
-          proposta: recordFrom(policy.proposta),
-        })),
+      portfolioProfile: derivePortfolioProfile(portfolioInput.map((policy, index) => ({
+        ...policy,
+        coverageStartMonth: startMonthByPolicy.get(policy.numeroApolice) ?? null,
+        proposta: recordFrom(policies[index]?.proposta),
+      })), referenceDate),
+      geography: deriveGeographicAnalytics(
+        policies.map((policy) => {
+          const status = policyStatuses.get(policy.numero_apolice)!;
+          return {
+            policyNumber: policy.numero_apolice,
+            state: contractStateOf(status),
+            status: data.delinquencyDays === DEFAULT_KPI_TARGETS.inadimplenciaDias ? status : undefined,
+            proposal: recordFrom(policy.proposta),
+          };
+        }),
+        referenceDate,
       ),
+      policyAges: portfolio.policyAges,
+      beneficiaryRelationsByState: deriveBeneficiaryRelationsByState(beneficiaryPolicies),
+      beneficiaryCapitalByState: deriveBeneficiaryCapital(beneficiaryPolicies),
       coveragePremiums: portfolio.coveragePremiums,
       coveragePremiumsByState: portfolio.coveragePremiumsByState,
     };
-  });
+  },
+);
 
 function recordFrom(value: unknown): Record<string, unknown> {
   if (value && typeof value === "object" && !Array.isArray(value)) {

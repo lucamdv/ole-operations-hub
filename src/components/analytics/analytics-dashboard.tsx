@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils";
 
 const periodLabels = {
   issuance: "Período de emissão",
+  coverageStart: "Início da vigência",
   correction: "Período das correções",
   settlement: "Período de quitação",
   due: "Período de vencimento",

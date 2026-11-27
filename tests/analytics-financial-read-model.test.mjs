@@ -110,6 +110,107 @@ test("saldo aberto exige correspondência do valor total com a parcela em USD", 
   assert.equal(result.source.unresolvedBillingRows, 1);
 });
 
+test("RN-09 valida cada versão aberta em USD e usa o valor e o vencimento corrigidos", () => {
+  const successor = replacement("000002", "000000");
+  successor.proposta.endosso_A.proposta_endosso_A.proposta = principal(135);
+  const result = buildFinancialReadModel(
+    policies,
+    [cancellation("000001", "000000"), successor],
+    [
+      billing("000000", "Aberta", null, { situacao_emissao: "Cancelada" }),
+      billing("000002", "Aberta", null, { data_vencimento: "2026-12-11", valor_total: 135 }),
+    ],
+    options,
+  );
+  assert.equal(result.source.verifiedLinks, 1);
+  assert.equal(result.source.unresolvedBillingRows, 0);
+  assert.equal(result.forecast.months.find(({ month }) => month === "2026-11").regularUsdCents, 0);
+  assert.equal(
+    result.forecast.months.find(({ month }) => month === "2026-12").regularUsdCents,
+    13500,
+  );
+});
+
+test("valor divergente na versão aberta já substituída preserva só a evidência não monetária", () => {
+  const endorsements = [cancellation("000001", "000000"), replacement("000002", "000000")];
+  const previous = billing("000000", "Aberta", null, {
+    situacao_emissao: "Cancelada",
+    valor_total: 0,
+  });
+  const receipt = buildFinancialReadModel(
+    policies,
+    endorsements,
+    [previous, billing("000002", "Total", "2026-11-05T13:00:00Z")],
+    options,
+  );
+  assert.equal(receipt.source.unresolvedBillingRows, 1);
+  assert.equal(receipt.source.verifiedLinks, 1);
+  assert.equal(receipt.receipts.status, "complete");
+  assert.deepEqual(receipt.receipts.days, [{ date: "2026-11-05", usdCents: 10000, payments: 1 }]);
+  const unpaid = buildFinancialReadModel(
+    policies,
+    endorsements,
+    [previous, billing("000002", "Aberta", null, { data_vencimento: "2026-12-11" })],
+    options,
+  );
+  assert.equal(unpaid.source.unresolvedBillingRows, 1);
+  assert.equal(
+    unpaid.forecast.months.find(({ month }) => month === "2026-12").regularUsdCents,
+    10000,
+  );
+});
+
+test("matriz de quitação preserva competência e valor em 26 cadeias com uma parcela por documento", () => {
+  const fixturePolicies = [];
+  const fixtureEndorsements = [];
+  const fixtureBilling = [];
+  const statuses = new Map();
+  for (let i = 0; i < 26; i++) {
+    const number = "12" + String(i + 1).padStart(22, "0") + "000000";
+    const successor = replacement("000002", "000000");
+    successor.numero_apolice = number;
+    successor.proposta.endosso_A.proposta_endosso_A.descricao_motivo_endosso =
+      "Emissão substituindo o documento nº " + number;
+    const oldPaid = i < 7;
+    const newPaid = i < 13;
+    fixturePolicies.push({ numero_apolice: number, proposta: principal() });
+    fixtureEndorsements.push(
+      { ...cancellation("000001", "000000"), numero_apolice: number },
+      successor,
+    );
+    fixtureBilling.push(
+      {
+        ...billing(
+          "000000",
+          oldPaid ? "Total" : "Aberta",
+          oldPaid ? "2026-10-10T13:00:00Z" : null,
+          {
+            situacao_emissao: "Cancelada",
+          },
+        ),
+        id: `old-${i}`,
+        numero_apolice: number,
+      },
+      {
+        ...billing("000002", newPaid ? "Total" : "Aberta", newPaid ? "2026-11-05T13:00:00Z" : null),
+        id: `new-${i}`,
+        numero_apolice: number,
+      },
+    );
+    statuses.set(number, "PAGA");
+  }
+  const result = buildFinancialReadModel(fixturePolicies, fixtureEndorsements, fixtureBilling, {
+    ...options,
+    policyStatuses: statuses,
+  });
+  assert.equal(result.source.verifiedLinks, 26);
+  assert.equal(result.source.unresolvedBillingRows, 0);
+  assert.deepEqual(result.receipts.days, [
+    { date: "2026-10-10", payments: 7, usdCents: 70000 },
+    { date: "2026-11-05", payments: 6, usdCents: 60000 },
+  ]);
+});
+
 test("sucessora aberta exige evidência do estado de pagamento da antecessora", () => {
   const result = buildFinancialReadModel(
     policies,

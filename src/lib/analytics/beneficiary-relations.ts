@@ -10,7 +10,7 @@ const RELATION_LABELS = {
   unknown: "Parentesco indeterminado",
 } as const;
 
-type Relation = keyof typeof RELATION_LABELS;
+export type Relation = keyof typeof RELATION_LABELS;
 type CountsByRelation = Partial<Record<Relation, number>>;
 
 interface PolicySource {
@@ -48,7 +48,7 @@ const KNOWN_RELATIONS = [
   ["sibling", /^(?:IRMAOS?|IRMAS?)\b/],
 ] as const;
 
-function normalizedRelation(value: unknown): Relation {
+export function normalizedRelation(value: unknown): Relation {
   if (typeof value !== "string") return "unknown";
   const text = value
     .normalize("NFD")
@@ -59,7 +59,7 @@ function normalizedRelation(value: unknown): Relation {
   return KNOWN_RELATIONS.find(([, pattern]) => pattern.test(text))?.[0] ?? "unknown";
 }
 
-function beneficiaryIdentity(value: unknown): string | null {
+export function beneficiaryIdentity(value: unknown): string | null {
   if (typeof value === "number" && Number.isSafeInteger(value)) return String(value);
   return typeof value === "string" ? value.trim() || null : null;
 }
@@ -136,7 +136,10 @@ export function deriveBeneficiaryRelationsByState(
   return byState;
 }
 
-function relationRows(counts: CountsByRelation, denominator: number): BeneficiaryRelationRow[] {
+export function relationRows(
+  counts: CountsByRelation,
+  denominator: number,
+): BeneficiaryRelationRow[] {
   if (denominator === 0) return [];
   return (Object.keys(RELATION_LABELS) as Relation[])
     .flatMap((relation) => {
@@ -147,6 +150,8 @@ function relationRows(counts: CountsByRelation, denominator: number): Beneficiar
     })
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "pt-BR"));
 }
+
+export { records as beneficiaryRecords };
 
 export function summarizeBeneficiaryRelations(
   byState: BeneficiaryRelationsByState,

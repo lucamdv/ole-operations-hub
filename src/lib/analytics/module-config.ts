@@ -6,7 +6,8 @@ export const ANALYTICS_TABS = [
 ] as const;
 
 export type AnalyticsTab = (typeof ANALYTICS_TABS)[number]["id"];
-export type AnalyticsPeriod = "issuance" | "correction" | "settlement" | "due" | "auditMonth";
+export type AnalyticsPeriod =
+  "issuance" | "coverageStart" | "correction" | "settlement" | "due" | "auditMonth";
 
 interface ModuleConfig {
   tab: Exclude<AnalyticsTab, "overview">;
@@ -24,7 +25,9 @@ export const ANALYTICS_MODULES = {
   cashForecast: { tab: "financial", contract: null, period: "settlement", width: "full" },
   portfolioStatus: { tab: "portfolio", contract: "all", period: null, width: "full" },
   ageDistribution: { tab: "portfolio", contract: "active", period: null, width: "full" },
+  professions: { tab: "portfolio", contract: "active", period: "coverageStart", width: "full" },
   beneficiaries: { tab: "portfolio", contract: "active", period: null, width: "full" },
+  geography: { tab: "portfolio", contract: "active", period: null, width: "full" },
   recurrence: { tab: "operational", contract: null, period: "auditMonth", width: "full" },
   corrections: { tab: "operational", contract: null, period: "correction", width: "half" },
   issuances: { tab: "operational", contract: null, period: "issuance", width: "half" },

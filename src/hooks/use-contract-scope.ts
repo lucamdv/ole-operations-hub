@@ -56,5 +56,10 @@ export function useContractScope(
     }
   }
 
-  return { states, setStates, resetStates: () => setStates(resolveContractStates(module)) };
+  return {
+    states,
+    setStates,
+    resetStates: () => setStates(resolveContractStates(module)),
+    settingsKey: onContractStatesChange ? undefined : `${storageKey}:display`,
+  };
 }

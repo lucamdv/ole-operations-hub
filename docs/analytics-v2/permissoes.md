@@ -18,3 +18,7 @@ Preservar os acessos atuais na transição. Definir separadamente acesso à áre
 Em execução, verificar navegação, chamada direta, outro escopo, reabertura de comparações, exportação e revogação. Esta etapa mantém os papéis, grants e políticas vigentes.
 
 A suíte do PostgreSQL 17.5 descartável passou em 32 verificações, incluindo RLS, ACL, negação de acesso anônimo e de identidades sem atribuição, isolamento entre escopos e preservação das tabelas e do Auth sintético de produção. A prova em Preview ainda exige sessões autorizadas dos três papéis.
+
+## Expectativa inicial de recebimentos
+
+A leitura da comparação usa a mesma sessão e o mesmo escopo dos agregados atuais. O registro prospectivo usa a verificação de admin existente, com escopo `homolog` em desenvolvimento ou Preview. No banco, o papel de serviço pode ler e inserir somente na tabela adicional. Os papéis anônimo e autenticado ficam sem acesso direto a essa tabela. A migration descarta privilégios padrão da relação recém-criada e concede apenas as operações necessárias. Os ensaios de RLS e ACL usam papéis sintéticos em PostgreSQL descartável.

@@ -64,3 +64,16 @@ Foram mantidas as guardas de Repasses e motores. A possível sobreposição dos 
 A revisão independente reproduziu cinco lacunas com fixtures sintéticas. O leitor agora exige correspondência do valor em USD também para parcelas abertas e confirma a parcela nas duas propostas antes de usar o vínculo documental como financeiro. Sucessora aberta com estado anterior desconhecido, alvos conflitantes em C e sinais explícitos de estorno ficam em revisão. Cada lacuna tem um teste específico.
 
 A regressão dessa consolidação passou em 452 verificações com PostgreSQL 17.5 descartável, sem falhas ou omissões. Typecheck, build cliente/SSR/Nitro/PWA e cinco smoke tests em loopback passaram. O lint manteve os 24 avisos preexistentes. Playwright usou dados sintéticos para verificar o painel Financeiro em desktop e mobile, a independência dos recortes e a região exportável. A auditoria de origem foi agregada e somente leitura. O teste de ponta a ponta com sessão autenticada e fonte de homologação segue pendente.
+
+## Continuidade do Financeiro
+
+- RN-09 valida valor e vencimento de cada documento. A sucessora pode alterar ambos. A origem teve nova auditoria agregada dos estados e valores das duas versões. A divergência localizada na versão aberta já substituída fica registrada e a sucessora só contribui com valor comprovado no próprio documento. [Reconciliação](grupos-multidocumento.md)
+- A expectativa inicial tem persistência prospectiva preparada em migration aditiva exclusiva de `homolog`. Admin captura o mês corrente mediante ação explícita. A chave mensal conserva o primeiro registro e a data vem do servidor e do banco. A comparação exibe expectativa inicial, previsão revisada e caixa confirmado, com cobertura e data visíveis. [Metodologia](metodologia-previsao.md)
+- Funil e faixas passam pela reconciliação na posição atual. O servidor recorta vencimentos antes de classificar. Os controles alternam entre obrigações, contratos distintos e USD. O saldo recuperável tem cobertura própria. [Contratos](contratos.md)
+- A captura inicial guarda agregados. A curva esperada por data e a comparação por coorte de obrigações dependem de detalhes contemporâneos da posição. A evolução histórica exige estados efetivos auditáveis. A composição do prêmio continua com a visão contratada.
+
+O código desta etapa está nos leitores, no agregador autenticado, nos painéis Financeiros e na migration de expectativa. A confirmação complementar de G31 usa variáveis privadas específicas de cada ambiente.
+
+Superpowers orientou TDD e revisão de integridade. Analyze Data Quality, Design KPIs e Supabase orientaram a separação das fontes, o grão e a verificação da migration. Apple Design, Frontend Design e UI/UX Pro Max orientaram a comparação por barras mensais, os controles de unidade e a leitura em viewport estreita.
+
+A regressão final passou em 481 verificações, inclusive os ensaios com PostgreSQL 17.5 descartável, sem falhas ou omissões. O typecheck e o build cliente, SSR, Nitro e PWA passaram. O lint manteve os 24 avisos preexistentes e cinco smoke tests passaram em loopback. As guardas confirmaram a igualdade dos trechos protegidos de Repasses e dos motores operacionais. As capturas sintéticas de 1366 × 768 e 390 × 844 registram a comparação mensal, as lacunas explícitas de expectativa e o funil em USD.

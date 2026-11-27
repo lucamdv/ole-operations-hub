@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dialog";
 import { Slider } from "@/components/ui/slider";
 import { useAnalyticsAggregates } from "@/hooks/use-analytics";
+import { supportsPeriodOverride } from "@/lib/analytics/module-config";
 import { useKpiTargets } from "@/hooks/use-kpi-targets";
 import { useOperationKpis } from "@/hooks/use-operation-kpis";
 import {
@@ -255,7 +256,7 @@ function ComparisonPage() {
           {charts.map((chart, index) => {
             const meta = ANALYTICS_CATALOG.find((item) => item.id === chart.id)!;
             const bounds = resolveRange(chart.range);
-            const showsPeriod = chart.id !== "beneficiaries";
+            const showsPeriod = supportsPeriodOverride(chart.id);
             return (
               <div
                 key={chart.id}

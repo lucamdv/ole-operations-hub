@@ -15,3 +15,9 @@ O runtime usa `SUPABASE_URL` no servidor e `VITE_SUPABASE_URL` no bundle. As con
 Antes de qualquer escrita remota, conferir projeto, host e schema do destino efetivo. Este checkout permanece sem vínculo remoto. Ensaios locais com escrita exigem base descartável. A auditoria executou somente SELECTs agregados. O trabalho permanece local.
 
 O ensaio de migração e isolamento ocorreu em PostgreSQL 17.5 descartável, com objetos e identidades sintéticos. Passaram 32 verificações; os dados sintéticos de produção e Auth permaneceram idênticos. A URL de runtime e os papéis reais do futuro Preview continuam aguardando verificação.
+
+## Confirmações documentais privadas
+
+O Analytics aceita um JSON server-side no formato `[{ "policyNumber": "...", "predecessorNumber": "000001", "successorNumber": "000005" }]`. Use uma variável por ambiente. `ANALYTICS_APPROVED_REPLACEMENTS_DEVELOPMENT` usa somente fixtures do banco local. `ANALYTICS_APPROVED_REPLACEMENTS_PREVIEW` contém somente chaves do ambiente de homologação. `ANALYTICS_APPROVED_REPLACEMENTS_PRODUCTION` fica restrita à configuração privada de Production e à ativação autorizada. Variáveis de ambientes diferentes e a chave genérica anteriormente usada em ensaios não são lidas.
+
+Configure o valor no armazenamento protegido do ambiente que executa o servidor. A chave deve permanecer fora do Git, do bundle, das variáveis `VITE_` e de logs. Um JSON inválido, uma sucessora repetida ou um predecessor posterior invalida o conjunto. O reconhecimento de G31 continua condicionado ao endosso C correspondente no banco do próprio ambiente. Nenhuma configuração remota foi alterada nesta etapa.

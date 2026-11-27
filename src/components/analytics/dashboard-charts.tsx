@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { AlertTriangle, Ban, ChevronDown, Clock3, PauseCircle, ShieldCheck } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import {
   Bar,
   BarChart,
@@ -16,9 +16,13 @@ import {
 } from "recharts";
 import { ResponsiveContainer } from "@/components/charts/in-view-container";
 import { BeneficiaryRelationsPanel } from "@/components/analytics/beneficiary-relations-panel";
+import { CollectionPositionPanel } from "@/components/analytics/collection-position-panel";
 import { ContractScopeFilter } from "@/components/analytics/contract-scope-filter";
 import { FinancialEvidencePanel } from "@/components/analytics/financial-evidence-panel";
-import type { PanelPeriodControl } from "@/components/analytics/contextual-filters";
+import { PeriodFilter, type PanelPeriodControl } from "@/components/analytics/contextual-filters";
+import { PortfolioAgeContent, PortfolioProfessionsPanel, PortfolioStatusContent } from "@/components/analytics/portfolio-profile-panels";
+import { ReceiptComparisonPanel } from "@/components/analytics/receipt-comparison-panel";
+import { ReceiptForecastCaptureAction } from "@/components/analytics/receipt-forecast-capture-action";
 import { useContractScope, type ContractScopeProps } from "@/hooks/use-contract-scope";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { REPASSE_RULES } from "@/lib/analytics/repasse-rules";
@@ -40,13 +44,17 @@ import { cn } from "@/lib/utils";
 
 export type { AnalyticsChartId } from "@/lib/analytics/module-config";
 
+const GeographicIntelligence = lazy(async () => ({
+  default: (await import("@/components/analytics/geographic-intelligence")).GeographicIntelligence,
+}));
+
 export interface AnalyticsCatalogItem {
   id: AnalyticsChartId;
   title: string;
   description: string;
   category: Exclude<AnalyticsTab, "overview">;
   categoryLabel: (typeof ANALYTICS_TABS)[number]["label"];
-  chartType: "Indicadores" | "Lista" | "Histograma" | "Barras" | "Composto";
+  chartType: "Indicadores" | "Lista" | "Histograma" | "Barras" | "Composto" | "Mapa";
   thumbnail: readonly number[];
 }
 
@@ -92,6 +100,20 @@ const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "category
     description: "Beneficiários e apólices por parentesco na carteira atual.",
     chartType: "Barras",
     thumbnail: [84, 61, 46, 28, 19],
+  },
+  {
+    id: "professions",
+    title: "Distribuição de profissões",
+    description: "Ocupações reconhecidas por apólice na carteira atual.",
+    chartType: "Barras",
+    thumbnail: [78, 65, 40, 33, 22],
+  },
+  {
+    id: "geography",
+    title: "Inteligência Geográfica",
+    description: "Distribuição territorial da carteira com proteção de grupos pequenos.",
+    chartType: "Mapa",
+    thumbnail: [31, 60, 82, 46, 22],
   },
   {
     id: "coveragePremium",
@@ -253,6 +275,17 @@ function DocumentaryCollectionChart({
   const summary = summarizeDocumentaryCollection(position, bounds);
   const aging = id === "collectionAging";
   const meta = ANALYTICS_CATALOG.find((item) => item.id === id)!;
+  if (aggregates.financialEvidence?.collection) {
+    return (
+      <AnalyticsCard
+        title={meta.title}
+        subtitle="Obrigações reconciliadas na posição atual."
+        className="shadow-none"
+      >
+        <CollectionPositionPanel aging={aging} data={aggregates.financialEvidence.collection} bounds={bounds} />
+      </AnalyticsCard>
+    );
+  }
   const rows = aging
     ? COLLECTION_AGE_RANGES.map((label, index) => ({ label, count: summary.aging[index] ?? 0 }))
     : Object.entries(summary.stages).map(([stage, count]) => ({
@@ -349,6 +382,18 @@ export function PortfolioStatusPanel({
   ...selection
 }: { aggregates: AnalyticsAggregates } & ContractScopeProps) {
   const scope = useContractScope("portfolioStatus", selection);
+  if (aggregates.portfolioProfile) {
+    return (
+      <AnalyticsCard
+        title="Situação das apólices"
+        subtitle="Posição contratual atual das apólices selecionadas."
+        actions={<ContractScopeFilter {...scope} />}
+        className="shadow-none"
+      >
+        <PortfolioStatusContent profile={aggregates.portfolioProfile} states={scope.states} settingsKey={scope.settingsKey} />
+      </AnalyticsCard>
+    );
+  }
   const status = scopePortfolioStatus(aggregates.portfolioStatus, scope.states);
   return (
     <AnalyticsCard
@@ -435,6 +480,17 @@ export function PolicyAgeHistogram({
   ...selection
 }: { aggregates: AnalyticsAggregates } & ContractScopeProps) {
   const scope = useContractScope("ageDistribution", selection);
+  if (aggregates.portfolioProfile) {
+    return (
+      <AnalyticsCard
+        title="Apólices por faixa etária"
+        actions={<ContractScopeFilter {...scope} />}
+        className="shadow-none"
+      >
+        <PortfolioAgeContent profile={aggregates.portfolioProfile} states={scope.states} settingsKey={scope.settingsKey} />
+      </AnalyticsCard>
+    );
+  }
   const ages = aggregates.policyAges
     .filter((policy) => scope.states.includes(policy.state))
     .map((policy) => policy.age);
@@ -1308,9 +1364,45 @@ function BeneficiaryRelationsChart({
     >
       <BeneficiaryRelationsPanel
         aggregates={aggregates.beneficiaryRelationsByState}
+        capital={aggregates.beneficiaryCapitalByState}
         referenceDate={aggregates.financialHealth.referenceDate}
         states={scope.states}
       />
+    </AnalyticsCard>
+  );
+}
+
+function ProfessionsChart({
+  aggregates, bounds, periodControl, ...selection
+}: { aggregates: AnalyticsAggregates; bounds: AnalyticsRangeBounds; periodControl?: PanelPeriodControl } & ContractScopeProps) {
+  const scope = useContractScope("professions", selection);
+  const actions = (
+    <div className="flex flex-wrap gap-2">
+      <ContractScopeFilter {...scope} />
+      {periodControl && <PeriodFilter period={periodControl} />}
+    </div>
+  );
+  return (
+    <AnalyticsCard
+      title="Distribuição de profissões"
+      subtitle="Uma ocupação por apólice no recorte da carteira atual."
+      actions={actions}
+      className="shadow-none"
+    >
+      {aggregates.portfolioProfile
+        ? <PortfolioProfessionsPanel profile={aggregates.portfolioProfile} states={scope.states} settingsKey={scope.settingsKey} bounds={bounds} />
+        : <EmptyChart text="Perfil profissional ainda indisponível." />}
+    </AnalyticsCard>
+  );
+}
+
+function GeographyChart({ aggregates, ...selection }: { aggregates: AnalyticsAggregates } & ContractScopeProps) {
+  const scope = useContractScope("geography", selection);
+  return (
+    <AnalyticsCard title="Inteligência Geográfica" actions={<ContractScopeFilter {...scope} />} className="shadow-none">
+      {aggregates.geography
+        ? <Suspense fallback={<EmptyChart text="Carregando mapa…" />}><GeographicIntelligence aggregates={aggregates.geography} contractStates={scope.states} /></Suspense>
+        : <EmptyChart text="Dados territoriais ainda indisponíveis." />}
     </AnalyticsCard>
   );
 }
@@ -1555,8 +1647,12 @@ export function AnalyticsChartView({
       return <PortfolioStatusPanel aggregates={aggregates} {...contractScope} />;
     case "ageDistribution":
       return <PolicyAgeHistogram aggregates={aggregates} {...contractScope} />;
+    case "professions":
+      return <ProfessionsChart aggregates={aggregates} bounds={bounds} periodControl={periodControl} {...contractScope} />;
     case "beneficiaries":
       return <BeneficiaryRelationsChart aggregates={aggregates} {...contractScope} />;
+    case "geography":
+      return <GeographyChart aggregates={aggregates} {...contractScope} />;
     case "coveragePremium":
       return (
         <CoveragePremiumChart
@@ -1573,7 +1669,18 @@ export function AnalyticsChartView({
       return <DocumentaryCollectionChart id={id} aggregates={aggregates} bounds={bounds} />;
     case "cashForecast":
       return (
-        <AnalyticsCard title="Previsão e recebimentos" subtitle="Valores em USD.">
+        <AnalyticsCard
+          title="Previsão e recebimentos"
+          subtitle="Valores em USD."
+          className="shadow-none"
+          actions={aggregates.receiptCaptureAvailable &&
+            !aggregates.receiptComparison?.some(({ month, initial }) =>
+              initial && month === aggregates.financialEvidence?.asOf.slice(0, 7),
+            ) && <ReceiptForecastCaptureAction />}
+        >
+          {aggregates.receiptComparison && aggregates.financialEvidence && (
+            <ReceiptComparisonPanel rows={aggregates.receiptComparison} referenceDate={aggregates.financialEvidence.asOf} />
+          )}
           {aggregates.financialEvidence
             ? <FinancialEvidencePanel data={aggregates.financialEvidence} bounds={bounds} />
             : <EmptyChart text="Conciliação ainda indisponível." />}

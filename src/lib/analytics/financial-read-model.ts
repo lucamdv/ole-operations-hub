@@ -4,6 +4,7 @@ import {
   type DocumentLineageSignal,
 } from "./document-lineage.ts";
 import { readBillingSchedule, projectNextBilling } from "./billing-schedule.ts";
+import { summarizeCollectionPosition, type CollectionBounds } from "./collection-position.ts";
 import { isCivilDate } from "./date-filter.ts";
 import {
   reconcileObligations,
@@ -121,6 +122,7 @@ export function buildFinancialReadModel(
     thresholdDays: number;
     policyStatuses: ReadonlyMap<string, PolicyStatus>;
     approvedPredecessors?: ReadonlyMap<string, string>;
+    collectionBounds?: CollectionBounds;
   },
 ) {
   const { asOf, thresholdDays, policyStatuses } = options;
@@ -211,11 +213,13 @@ export function buildFinancialReadModel(
     const date = row.data_quitacao ? fortalezaDateKey(row.data_quitacao) : null;
     const reversal = /estorn|reemb|revers/.test(`${status} ${issuance}`);
     const unknownChain = Boolean(id && (disputed.has(id) || (open && missingPredecessor.has(id))));
+    const replacedOpen = Boolean(id && replaces.has(id) && open && !reversal);
+    const monetaryMismatch = rawAmount !== expected;
     if (
       !id ||
       unknownChain ||
       expected === null ||
-      rawAmount !== expected ||
+      (monetaryMismatch && !replacedOpen) ||
       (!closed && !issuance.startsWith("ativ")) ||
       !isCivilDate(row.data_vencimento) ||
       (!settled && !open) ||
@@ -229,6 +233,15 @@ export function buildFinancialReadModel(
       });
       continue;
     }
+    if (monetaryMismatch) {
+      // Uma versão aberta já substituída conserva seu estado, sem participar do saldo ou do caixa.
+      issues.push({
+        documentaryIds: [row.id],
+        reason: "invalid-document",
+        affectsOpen: false,
+        affectsPayments: false,
+      });
+    }
     records.push({
       id: row.id,
       policyId: row.numero_apolice,
@@ -236,10 +249,10 @@ export function buildFinancialReadModel(
       installmentNumber: installment,
       disposition: replaces.has(id) ? "replaced" : closed ? "terminated" : "current",
       dueDate: row.data_vencimento,
-      amountUsdCents: rawAmount,
+      amountUsdCents: expected,
       hasReversal: reversal || undefined,
       payment: settled
-        ? { date: missingPredecessor.has(id) ? null : date, usdCents: rawAmount }
+        ? { date: missingPredecessor.has(id) ? null : date, usdCents: expected }
         : null,
       confirmedLineage: missingPredecessor.has(id) ? true : undefined,
     });
@@ -395,6 +408,15 @@ export function buildFinancialReadModel(
   }
   return {
     asOf,
+    collection: summarizeCollectionPosition(
+      reconciliation,
+      {
+        referenceDate: asOf,
+        thresholdDays,
+        bounds: options.collectionBounds ?? { from: null, to: null },
+      },
+      overdue,
+    ),
     receipts: {
       days: [...cash.values()].sort((a, b) => a.date.localeCompare(b.date)),
       accumulatedUsdCents,

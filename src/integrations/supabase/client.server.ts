@@ -68,6 +68,40 @@ export function executionRegistry() {
   return rawAdmin().schema("homolog").from("execution_contexts");
 }
 
+type ReceiptForecastSnapshotRow = {
+  month: string;
+  as_of: string;
+  captured_at: string;
+  threshold_days: number;
+  regular_usd_cents: number;
+  at_risk_usd_cents: number;
+  estimated_usd_cents: number;
+  status: "complete" | "partial";
+};
+
+type ReceiptForecastDatabase = {
+  homolog: {
+    Tables: {
+      analytics_receipt_forecast_snapshots: {
+        Row: ReceiptForecastSnapshotRow;
+        Insert: Omit<ReceiptForecastSnapshotRow, "captured_at">;
+        Update: never;
+        Relationships: [];
+      };
+    };
+    Views: Record<never, never>;
+    Functions: Record<never, never>;
+  };
+};
+
+/** Internal pilot storage. The current operational context must already point to homolog. */
+export function receiptForecastSnapshotTable() {
+  const { schema, scope, environment } = getOperationalContext();
+  if (schema !== "homolog" || scope !== "homolog" || environment === "production") return null;
+  const client = rawAdmin() as unknown as SupabaseClient<ReceiptForecastDatabase, "homolog">;
+  return client.schema(schema).from("analytics_receipt_forecast_snapshots");
+}
+
 /** Auditing real policies may read these four public sources, but never obtain a public writer. */
 export async function loadProductionAuditExclusionsSnapshot(snapshotAt?: string) {
   const { createAuditSourceReadAccess } = await import("../../lib/audit/source-access.server.ts");

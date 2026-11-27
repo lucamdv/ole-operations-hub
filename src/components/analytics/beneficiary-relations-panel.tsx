@@ -1,12 +1,17 @@
 import { ChevronDown } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
+import {
+  summarizeBeneficiaryCapital,
+  type BeneficiaryCapitalCoverage,
+  type BeneficiaryCapitalByState,
+} from "@/lib/analytics/beneficiary-capital";
 import {
   summarizeBeneficiaryRelations,
   type BeneficiaryRelationRow,
   type BeneficiaryRelationsByState,
 } from "@/lib/analytics/beneficiary-relations";
 import type { PortfolioState } from "@/lib/analytics/contract-scope";
-import { formatInt } from "@/lib/format";
+import { formatInt, formatUSD } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const percent = new Intl.NumberFormat("pt-BR", {
@@ -68,10 +73,12 @@ function BeneficiaryRanking({
 
 export function BeneficiaryRelationsPanel({
   aggregates,
+  capital,
   referenceDate,
   states,
 }: {
   aggregates: BeneficiaryRelationsByState;
+  capital?: BeneficiaryCapitalByState;
   referenceDate: string;
   states: readonly PortfolioState[];
 }) {
@@ -88,8 +95,7 @@ export function BeneficiaryRelationsPanel({
           <>
             {formatInt(summary.policiesWithBeneficiaries)} de {formatInt(summary.eligiblePolicies)}{" "}
             {summary.eligiblePolicies === 1 ? "apólice" : "apólices"} com beneficiários registrados.
-            Posição em{" "}
-            {referenceDate.split("-").reverse().join("/")}.
+            Posição em {referenceDate.split("-").reverse().join("/")}.
           </>
         ) : (
           "Nenhuma apólice nas situações selecionadas."
@@ -114,6 +120,7 @@ export function BeneficiaryRelationsPanel({
           />
         </div>
       )}
+      {capital && hasPolicies && <BeneficiaryCapitalPanel data={capital} states={states} />}
 
       <div className="mt-5 space-y-1 border-t border-border pt-2 text-xs leading-5 text-muted-foreground">
         {summary.entriesWithoutIdentity > 0 && (
@@ -134,7 +141,6 @@ export function BeneficiaryRelationsPanel({
             na categoria indeterminada.
           </p>
         )}
-        <p>Capital segurado em validação.</p>
         <details className="group">
           <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 rounded-md font-medium text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
             Como é calculado
@@ -143,11 +149,74 @@ export function BeneficiaryRelationsPanel({
           <p>
             Cada pessoa identificada conta uma vez por apólice. A visão de apólices inclui o
             parentesco registrado mesmo quando falta a identidade do beneficiário. Parentescos
-            ausentes, desconhecidos ou divergentes ficam na categoria indeterminada. A distribuição
-            do capital depende da validação das regras de participação e dos limites de cobertura.
+            ausentes, desconhecidos ou divergentes ficam na categoria indeterminada.
           </p>
         </details>
       </div>
     </div>
+  );
+}
+
+function BeneficiaryCapitalPanel({
+  data,
+  states,
+}: {
+  data: BeneficiaryCapitalByState;
+  states: readonly PortfolioState[];
+}) {
+  const [coverage, setCoverage] = useState<BeneficiaryCapitalCoverage>("basicDeath");
+  const total = summarizeBeneficiaryCapital(data, states, coverage);
+  const money = (cents: number) => formatUSD(cents / 100, { maximumFractionDigits: 2 });
+  return (
+    <section className="mt-5 space-y-3 border-t border-border pt-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold">Capital segurado por parentesco</h3>
+        <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          Cobertura
+          <select
+            value={coverage}
+            onChange={(event) => setCoverage(event.target.value as BeneficiaryCapitalCoverage)}
+            className="min-h-11 max-w-full rounded-lg border border-border bg-surface px-2 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="basicDeath">Cobertura básica de morte</option>
+            <option value="accidentalDeath">Adicional de morte acidental</option>
+          </select>
+        </label>
+      </div>
+      <p className="text-xs text-muted-foreground" aria-live="polite">
+        {formatInt(total.allocatedPolicies)} de {formatInt(total.observedPolicies)} apólices com
+        esta cobertura e rateio comprovado.
+        {total.allocatedPolicies > 0 &&
+          total.allocatedPolicies < total.observedPolicies &&
+          " Total parcial."}
+      </p>
+      {total.rows.length ? (
+        <>
+          <p className="text-sm font-semibold tabular-nums">
+            {money(total.usdCents)} em capital rateado
+          </p>
+          <dl className="divide-y divide-border rounded-lg border border-border px-3">
+            {total.rows.map(({ relation, label, count, share }) => (
+              <div
+                key={relation}
+                className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 py-2 text-xs"
+              >
+                <dt>{label}</dt>
+                <dd className="tabular-nums">
+                  {money(count)}{" "}
+                  <span className="ml-1 text-muted-foreground">{percent.format(share)}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      ) : (
+        <p className="text-xs text-muted-foreground">Sem capital rateado verificável no recorte.</p>
+      )}
+      <p className="text-xs leading-5 text-muted-foreground">
+        Capital registrado na proposta da apólice, em USD. Cada cobertura é apresentada
+        separadamente.
+      </p>
+    </section>
   );
 }
