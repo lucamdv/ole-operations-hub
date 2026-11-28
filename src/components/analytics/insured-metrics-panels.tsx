@@ -1,4 +1,6 @@
+import { useId, useState } from "react";
 import type { AnalyticsAggregates } from "@/lib/analytics.functions";
+import { buildCohortMatrix } from "@/lib/analytics/cohort-matrix";
 import { formatInt, formatUSD } from "@/lib/format";
 import { AnalyticsDataTable } from "./analytics-data-table";
 
@@ -9,83 +11,201 @@ const number = "font-semibold tabular-nums text-foreground";
 const asMonth = (month: string) => month.split("-").reverse().join("/");
 const preciseUsd = (value: number) => formatUSD(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const count = (value: number, one: string, many: string) => `${formatInt(value)} ${value === 1 ? one : many}`;
+const periodLabel = (cents: number) => formatUSD(cents / 100);
 
 export function InsuredLtvContent({ ltv }: Pick<Payments, "ltv">) {
+  const [view, setView] = useState<"bands" | "monthly">("bands");
+  const [accumulated, setAccumulated] = useState(true);
+  const [comparisonMonth, setComparisonMonth] = useState("");
+  const evolutionControl = useId();
+  const monthControl = useId();
   if (!ltv.insuredCount) return <p className={hint}>Nenhum pagamento atribuível a um segurado neste recorte.</p>;
   const value = ltv.totalUsdCents / 100;
   const average = value / ltv.insuredCount;
+  const latest = ltv.monthly.at(-1);
+  const compareWith = ltv.monthly.find(row => row.month === comparisonMonth);
+  const largestBand = Math.max(1, ...ltv.bands.map(band => band.insuredCount));
+  const monthValue = (month: Payments["ltv"]["monthly"][number]) => accumulated ? month.accumulatedUsdCents : month.usdCents;
+  const largestMonth = Math.max(1, ...ltv.monthly.map(monthValue));
+  const bands = ltv.bands.map(band => ({
+    ...band,
+    label: band.upperCents === null
+      ? `${periodLabel(band.lowerCents)} ou mais`
+      : band.lowerCents === 0
+        ? `Menos de ${periodLabel(band.upperCents)}`
+        : `${periodLabel(band.lowerCents)} a menos de ${periodLabel(band.upperCents)}`,
+  }));
   return (
     <div className="space-y-3">
-      <p className="text-2xl font-semibold tabular-nums">{preciseUsd(value)}</p>
+      <div>
+        <p className={hint}>LTV acumulado</p>
+        <p className="text-2xl font-semibold tabular-nums">{preciseUsd(value)}</p>
+      </div>
       <dl className="flex flex-wrap gap-x-5 gap-y-2 border-y border-border/70 py-2 text-xs">
         <div><dt className={hint}>Segurados com pagamento</dt><dd className={number}>{formatInt(ltv.insuredCount)}</dd></div>
         <div><dt className={hint}>Média por segurado</dt><dd className={number}>{preciseUsd(average)}</dd></div>
         <div><dt className={hint}>Pagamentos conciliados</dt><dd className={number}>{formatInt(ltv.paymentCount)}</dd></div>
       </dl>
-      {ltv.status !== "complete" && (
+      {(ltv.unattributedPaymentCount > 0 || ltv.paymentIssues > 0) && (
         <p className={hint}>Cobertura parcial · {count(ltv.unattributedPaymentCount, "pagamento", "pagamentos")} sem identidade e {count(ltv.paymentIssues, "pendência", "pendências")} de conciliação.</p>
       )}
       {ltv.unallocatedPaymentCount > 0 && (
         <p className={hint}>{count(ltv.unallocatedPaymentCount, "pagamento", "pagamentos")} sem competência comprovada no histórico de cobrança.</p>
       )}
+      <div className="flex flex-wrap items-center gap-1" aria-label="Perspectiva do LTV">
+        {([{ value: "bands", label: "Faixas de LTV" }, { value: "monthly", label: "Evolução mensal" }] as const).map(item => (
+          <button key={item.value} type="button" aria-pressed={view === item.value}
+            onClick={() => setView(item.value)}
+            className="min-h-9 rounded-md px-2.5 text-xs font-medium text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-muted aria-pressed:text-foreground">
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {view === "bands" ? (
+        <ul aria-label="Distribuição de segurados por faixa de LTV" className="space-y-2 text-xs">
+          {bands.map(band => (
+            <li key={band.lowerCents} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1">
+              <span>{band.label}</span>
+              <strong className={number}>{formatInt(band.insuredCount)}</strong>
+              <div className="col-span-2 h-1.5 rounded bg-muted" aria-hidden="true">
+                <div className="h-full rounded bg-info" style={{ width: `${band.insuredCount / largestBand * 100}%` }} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : latest ? (
+        <div className="space-y-2.5">
+          <p className={hint}>Somente pagamentos com competência comprovada. Meses sem valores verificados ficam fora da série.</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-xs font-medium" htmlFor={evolutionControl}>Exibir</label>
+            <select id={evolutionControl} value={accumulated ? "accumulated" : "monthly"} onChange={event => setAccumulated(event.target.value === "accumulated")}
+              className="min-h-9 max-w-full rounded-md border border-border bg-background px-2 text-xs focus-visible:ring-2 focus-visible:ring-ring">
+              <option value="accumulated">Acumulado com data</option>
+              <option value="monthly">Recebido no mês</option>
+            </select>
+          </div>
+          <ul aria-label="Evolução do LTV por competência" className="max-h-52 space-y-2 overflow-y-auto pr-1 text-xs">
+            {ltv.monthly.map(item => (
+              <li key={item.month} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+                <time dateTime={item.month}>{asMonth(item.month)}</time>
+                <div className="h-1.5 rounded bg-muted" aria-hidden="true">
+                  <div className="h-full rounded bg-info" style={{ width: `${monthValue(item) / largestMonth * 100}%` }} />
+                </div>
+                <strong className={number}>{preciseUsd(monthValue(item) / 100)}</strong>
+              </li>
+            ))}
+          </ul>
+          {ltv.monthly.length > 1 && (
+            <div className="space-y-1.5 border-t border-border pt-2">
+              <label className="block text-xs font-medium" htmlFor={monthControl}>Comparar recebimentos de {asMonth(latest.month)} com</label>
+              <select id={monthControl} value={compareWith?.month ?? ""} onChange={event => setComparisonMonth(event.target.value)}
+                className="min-h-9 max-w-full rounded-md border border-border bg-background px-2 text-xs focus-visible:ring-2 focus-visible:ring-ring">
+                <option value="">Escolha uma competência</option>
+                {ltv.monthly.filter(row => row.month !== latest.month).map(row => <option key={row.month} value={row.month}>{asMonth(row.month)}</option>)}
+              </select>
+              {compareWith && <p className={hint} aria-live="polite">{preciseUsd(latest.usdCents / 100)} contra {preciseUsd(compareWith.usdCents / 100)}. Diferença de {preciseUsd((latest.usdCents - compareWith.usdCents) / 100)}.</p>}
+            </div>
+          )}
+        </div>
+      ) : <p className={hint}>Não há pagamentos com competência comprovada.</p>}
       <AnalyticsDataTable table={{
         title: "LTV em USD", scope: ["Prêmio bruto pago acumulado", "Histórico disponível"],
         columns: ["Indicador", "Valor"],
         rows: [["Total (USD)", value], ["Segurados", ltv.insuredCount], ["Média (USD)", average], ["Pagamentos atribuídos", ltv.paymentCount]],
       }} />
+      {view === "bands" ? (
+        <AnalyticsDataTable table={{ title: "Faixas de LTV", scope: ["Acumulado em USD"], columns: ["Faixa", "Segurados", "Total USD"], rows: bands.map(band => [band.label, band.insuredCount, band.usdCents / 100]) }} />
+      ) : (
+        <AnalyticsDataTable table={{
+          title: "LTV por competência",
+          scope: ["Somente competências comprovadas", ...(compareWith && latest ? [`${asMonth(latest.month)} comparado com ${asMonth(compareWith.month)}`] : [])],
+          columns: ["Competência", "Prêmio bruto pago USD", "Acumulado USD", "Pagamentos"],
+          rows: ltv.monthly.map(row => [asMonth(row.month), row.usdCents / 100, row.accumulatedUsdCents / 100, row.paymentCount]),
+        }} />
+      )}
     </div>
   );
 }
 
-export function InsuredRiskContent({ risk }: { risk: NonNullable<AnalyticsAggregates["insuredRisk"]> }) {
-  const rows: [string, number][] = [["Regulares", risk.regular], ["Em atraso", risk.late], ["Em pré-suspensão", risk.preSuspension]];
+export function InsuredRiskContent({ risk, referenceDate }: {
+  risk: NonNullable<AnalyticsAggregates["insuredRisk"]>;
+  referenceDate: string;
+}) {
+  const rows = [["Regulares", risk.regular, "bg-info"], ["Em atraso", risk.late, "bg-amber-500"], ["Em pré-suspensão", risk.preSuspension, "bg-destructive"]] as const;
+  const total = rows.reduce((sum, [, value]) => sum + value, 0);
+  const formatter = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
+  const dateLabel = referenceDate.split("-").reverse().join("/");
   return (
     <div className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-1">
+        <p className="text-xs font-medium">Posição atual em {dateLabel}</p>
+        <p className={hint}>{count(total, "segurado com vínculo ativo", "segurados com vínculo ativo")}</p>
+      </div>
+      {total > 0 && <div aria-hidden="true" className="flex h-2 overflow-hidden rounded-full bg-muted">
+        {rows.map(([label, value, color]) => <div key={label} className={color} style={{ width: `${value / total * 100}%` }} />)}
+      </div>}
       <dl className="divide-y divide-border/70">
-        {rows.map(([label, value]) => (
+        {rows.map(([label, value, color]) => (
           <div key={label} className="flex items-baseline justify-between gap-3 py-2 text-xs">
-            <dt>{label}</dt><dd className={number}>{formatInt(value)}</dd>
+            <dt className="flex items-center gap-2"><span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${color}`} />{label}</dt>
+            <dd className={number}>{formatInt(value)}{total > 0 && <span className="ml-2 font-normal text-muted-foreground">{formatter.format(value / total)}</span>}</dd>
           </div>
         ))}
       </dl>
       {risk.policiesWithoutIdentity > 0 && <p className={hint}>A contagem exclui {count(risk.policiesWithoutIdentity, "apólice ativa", "apólices ativas")} sem identidade válida.</p>}
-      <p className={hint}>Para calcular retenção e churn, é necessário comprovar quando cada vínculo foi encerrado.</p>
-      <AnalyticsDataTable table={{ title: "Risco de perda do vínculo", scope: ["Segurados distintos com apólice ativa", "Posição atual"], columns: ["Situação", "Segurados"], rows }} />
+      <div className="border-t border-border pt-2">
+        <p className="text-xs font-medium">Retenção e churn no histórico</p>
+        <p className={hint}>Série indisponível até comprovar o início, o encerramento da última apólice ativa e eventuais recuperações do vínculo.</p>
+      </div>
+      <AnalyticsDataTable table={{ title: "Risco de perda do vínculo", scope: ["Segurados distintos com apólice ativa", `Posição em ${dateLabel}`], columns: ["Situação", "Segurados", "Participação (%)"], rows: rows.map(([label, value]) => [label, value, total > 0 ? value / total * 100 : null]) }} />
     </div>
   );
 }
 
 export function InsuredCohortsContent({
-  acquisitions, from, to,
-}: Pick<Payments, "acquisitions"> & { from: string | null; to: string | null }) {
-  const months = new Map<string, number>();
-  for (const { date, insuredCount } of acquisitions.days) {
-    if ((from && date < from) || (to && date > to)) continue;
-    const month = date.slice(0, 7);
-    months.set(month, (months.get(month) ?? 0) + insuredCount);
-  }
-  const rows = [...months];
-  const maximum = Math.max(1, ...months.values());
+  acquisitions, from, to, referenceDate,
+}: Pick<Payments, "acquisitions"> & { from: string | null; to: string | null; referenceDate: string }) {
+  const offsets = Array.from({ length: 12 }, (_, i) => `M${i}`);
+  const rows = buildCohortMatrix({ days: acquisitions.days, referenceMonth: referenceDate.slice(0, 7), from, to, periods: offsets.length });
+  const percent = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
   return (
     <div className="space-y-3">
       {rows.length ? (
-        <ol className="max-h-64 space-y-2 overflow-y-auto pr-1" aria-label="Primeiros pagamentos por mês">
-          {rows.map(([month, count]) => (
-            <li key={month} className="grid grid-cols-[4rem_minmax(0,1fr)_auto] items-center gap-2 text-xs">
-              <time dateTime={month}>{asMonth(month)}</time>
-              <div className="h-1.5 rounded bg-muted" aria-hidden="true">
-                <div style={{ width: `${(count / maximum) * 100}%` }} className="h-full rounded bg-info" />
-              </div>
-              <strong className={number}>{formatInt(count)}</strong>
-            </li>
-          ))}
-        </ol>
+        <div role="region" aria-label="Matriz de aquisição e permanência" tabIndex={0} className="max-h-72 min-w-0 max-w-full overflow-auto overscroll-x-contain rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <table className="w-full border-separate border-spacing-0 whitespace-nowrap text-xs tabular-nums">
+            <thead className="sticky top-0 z-10 bg-muted">
+              <tr>
+                <th scope="col" className="sticky left-0 bg-muted px-2 py-2 text-left">Coorte</th>
+                <th scope="col" className="px-2 py-2 text-right">Aquisições</th>
+                {offsets.map(label => <th key={label} scope="col" className="min-w-12 px-2 py-2 text-center">{label}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ month, insuredCount, cells }) => (
+                <tr key={month}>
+                  <th scope="row" className="sticky left-0 border-t border-border bg-background px-2 py-2 text-left font-medium"><time dateTime={month}>{asMonth(month)}</time></th>
+                  <td className="border-t border-border px-2 py-2 text-right font-medium">{formatInt(insuredCount)}</td>
+                  {cells.map((cell, offset) => (
+                    <td key={offset} className="border-t border-border px-2 py-2 text-center text-muted-foreground">
+                      {cell.status === "future" ? <span className="sr-only">Futuro</span> : cell.status === "verified" ? (
+                        <span title={`${cell.recovered} recuperados na coorte original`}>{formatInt(cell.retained)} · {percent.format(cell.percent)}%</span>
+                      ) : <><span aria-hidden="true">–</span><span className="sr-only">Sem evidência</span></>}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : <p className={hint}>Nenhum primeiro pagamento conciliado no período.</p>}
-      <p className={hint}>O histórico disponível identifica o primeiro pagamento observado. A permanência por coorte exige posições históricas comprovadas.</p>
+      <p className={hint}>Aquisições pelo primeiro pagamento observado. M0 é o mês da aquisição. Traço indica permanência sem evidência. Células em branco indicam meses futuros.</p>
       {acquisitions.undatedInsuredCount > 0 && <p className={hint}>A série exclui {count(acquisitions.undatedInsuredCount, "segurado", "segurados")} com pagamento sem data atribuível.</p>}
       <AnalyticsDataTable table={{
-        title: "Primeiros pagamentos por coorte", scope: [from ?? "Início da série", to ?? "Fim da série"],
-        columns: ["Mês", "Segurados"], rows: rows.map(([month, count]) => [asMonth(month), count]),
+        title: "Aquisição e permanência por coorte", scope: [from ?? "Início da série", to ?? "Fim da série", "Primeiro pagamento observado"],
+        columns: ["Mês", "Aquisições", ...offsets.flatMap(label => [`${label} ativos`, `${label} %`, `${label} recuperados`])],
+        rows: rows.map(({ month, insuredCount, cells }) => [asMonth(month), insuredCount, ...cells.flatMap((cell): (string | number | null)[] =>
+          cell.status === "verified" ? [cell.retained, cell.percent, cell.recovered] : cell.status === "unknown" ? ["Sem evidência", null, null] : [null, null, null],
+        )]),
       }} />
     </div>
   );

@@ -11,7 +11,7 @@ import {
   type PointerEvent,
 } from "react";
 import { geographicStates, type GeographicTerritory } from "@/lib/analytics/geography-catalog";
-import { geographicFillLevel } from "@/lib/analytics/geography";
+import { geographicFillLevel, geographicIntensity } from "@/lib/analytics/geography";
 import {
   fitMapBounds,
   INITIAL_MAP_CAMERA,
@@ -43,6 +43,7 @@ interface GeographicMapProps {
   territories: Record<string, GeographicTerritory>;
   values: Record<string, number | null>;
   maximum: number;
+  display: "choropleth" | "intensity";
   location: string;
   valueLabel: (value: number | null) => string;
   onDrill: (code: string) => void;
@@ -62,12 +63,14 @@ export function GeographicMap({
   territories,
   values,
   maximum,
+  display,
   location,
   valueLabel,
   onDrill,
 }: GeographicMapProps) {
   const reducedMotion = useReducedMotion();
   const patternId = useId();
+  const intensityId = useId();
   const helpId = useId();
   const [camera, setCamera] = useState(INITIAL_MAP_CAMERA);
   const [viewport, setViewport] = useState(INITIAL_VIEWPORT);
@@ -308,6 +311,11 @@ export function GeographicMap({
         onKeyDown={onMapKey}
       >
         <defs>
+          <radialGradient id={intensityId}>
+            <stop offset="0%" stopColor="var(--geo-fill-5)" stopOpacity="0.96" />
+            <stop offset="45%" stopColor="var(--geo-fill-4)" stopOpacity="0.66" />
+            <stop offset="100%" stopColor="var(--geo-fill-3)" stopOpacity="0" />
+          </radialGradient>
           <pattern
             id={patternId}
             patternUnits="userSpaceOnUse"
@@ -339,7 +347,7 @@ export function GeographicMap({
               <path
                 d={path}
                 data-geo-code={code}
-                fill={contextOnly ? "var(--geo-context-fill)" : `var(--geo-fill-${fill})`}
+                fill={contextOnly || (display === "intensity" && fill > 0) ? "var(--geo-context-fill)" : `var(--geo-fill-${fill})`}
                 fillRule="evenodd"
                 className={cn(
                   "geo-map-shape",
@@ -386,6 +394,17 @@ export function GeographicMap({
             </g>
           );
         })}
+        {display === "intensity" && (
+          <g aria-hidden="true" pointerEvents="none" data-geo-intensity>
+            {ordered.flatMap(([code, , , [x, y]]) => {
+              const intensity = geographicIntensity(values[code] ?? null, maximum);
+              return intensity > 0 ? [(
+                <circle key={code} data-geo-intensity-code={code} cx={x} cy={y}
+                  r={labelSize * 3.2 * intensity} fill={`url(#${intensityId})`} />
+              )] : [];
+            })}
+          </g>
+        )}
         <g aria-hidden="true" pointerEvents="none" className="geo-map-labels">
           {labels.map(({ code, label, x, y }) => (
             <text

@@ -89,6 +89,7 @@ export function GeographicIntelligence({
   contractStates,
 }: GeographicIntelligenceProps) {
   const [metric, setMetric] = useState<GeographicMetric>("capital");
+  const [display, setDisplay] = useState<"choropleth" | "intensity">("choropleth");
   const [location, setLocation] = useState<{ state: string | null; city: string | null }>({
     state: null,
     city: null,
@@ -505,6 +506,14 @@ export function GeographicIntelligence({
               )}
             </button>
           </div>
+          <div className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-1" role="group" aria-label="Visualização geográfica">
+            {([{ value: "choropleth", label: "Coroplético" }, { value: "intensity", label: "Mapa de calor" }] as const).map(mode => (
+              <button key={mode.value} type="button" aria-pressed={display === mode.value} onClick={() => setDisplay(mode.value)}
+                className="min-h-9 rounded-md px-2.5 text-xs font-medium text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-muted aria-pressed:text-foreground">
+                {mode.label}
+              </button>
+            ))}
+          </div>
           <GeographicMap
             key={currentCity?.code ?? currentState?.code ?? "BR"}
             levelKey={currentCity?.code ?? currentState?.code ?? "BR"}
@@ -515,6 +524,7 @@ export function GeographicIntelligence({
             territories={mapTerritories}
             values={heatValues}
             maximum={heatMaximum}
+            display={display}
             location={selectedTerritory}
             valueLabel={labelValue}
             onDrill={showRegion}
@@ -532,8 +542,8 @@ export function GeographicIntelligence({
               </button>
             </div>
           )}
-          <div className="geo-map-legend" aria-label={currentState ? "Legenda do mapa de calor por município" : "Legenda do mapa"}>
-            {currentState && <span>Mapa de calor por município</span>}
+          <div className="geo-map-legend" aria-label="Legenda do mapa">
+            <span>{display === "intensity" ? (currentState ? "Intensidade por município" : "Intensidade por estado") : (currentState ? "Cor por município" : "Cor por estado")}</span>
             {heatMaximum > 0 && (
               <div
                 className="geo-scale"
@@ -545,7 +555,9 @@ export function GeographicIntelligence({
                     <span
                       key={level}
                       title={`Até ${labelValue((level / 5) ** 2 * heatMaximum)}`}
-                      style={{ backgroundColor: `var(--geo-fill-${level})` }}
+                      style={display === "intensity"
+                        ? { borderRadius: "100%", width: level * 3, height: level * 3, backgroundColor: "var(--geo-fill-4)" }
+                        : { backgroundColor: `var(--geo-fill-${level})` }}
                     />
                   ))}
                 </div>
@@ -554,6 +566,7 @@ export function GeographicIntelligence({
                 </span>
               </div>
             )}
+            {display === "intensity" && <span>Marcas sobre a malha do IBGE representam totais territoriais.</span>}
             {!currentCity && maximum === 0 && ranked.length > 0 && (
               <span className="geo-zero-key">
                 <span aria-hidden="true" />

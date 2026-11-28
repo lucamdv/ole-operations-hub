@@ -339,7 +339,7 @@ export function AnalyticsDashboard({
             value={area}
             className="mt-4 rounded-3xl border border-border bg-surface-2/25 p-3 sm:p-5"
           >
-            <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+            <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-2">
               {visibleIds.length === 0 && tab === area && (
                 <p className="rounded-lg p-4 text-sm text-muted-foreground">
                   Os painéis desta área estão ocultos. Use Personalizar para exibi-los.

@@ -93,3 +93,9 @@ export function geographicFillLevel(value: number | null, max: number): number {
   if (max <= 0) return 1;
   return Math.min(5, Math.max(1, Math.ceil(Math.sqrt(value / max) * 5)));
 }
+
+/** Radius ratio so the area of an intensity mark follows the published value. */
+export function geographicIntensity(value: number | null, maximum: number): number {
+  if (value === null || !Number.isFinite(value) || value <= 0 || !Number.isFinite(maximum) || maximum <= 0) return 0;
+  return Math.sqrt(Math.min(1, value / maximum));
+}

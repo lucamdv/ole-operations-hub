@@ -1729,13 +1729,13 @@ export function AnalyticsChartView({
     }
     case "retention":
       return <AnalyticsCard title="Retenção, cancelamentos e churn" subtitle="Risco atual do vínculo por segurado.">
-        {aggregates.insuredRisk ? <InsuredRiskContent risk={aggregates.insuredRisk} /> : <EmptyChart text="Risco de vínculo indisponível." />}
+        {aggregates.insuredRisk ? <InsuredRiskContent risk={aggregates.insuredRisk} referenceDate={aggregates.financialHealth.referenceDate} /> : <EmptyChart text="Risco de vínculo indisponível." />}
       </AnalyticsCard>;
     case "cohorts": {
       const payments = aggregates.financialEvidence?.insuredPayments;
       return <AnalyticsCard title="Coortes de aquisição" subtitle="Primeiro pagamento conciliado no histórico disponível."
         actions={periodControl && <PeriodFilter period={periodControl} />}>
-        {payments ? <InsuredCohortsContent acquisitions={payments.acquisitions} {...bounds} /> : <EmptyChart text="Coortes indisponíveis." />}
+        {payments ? <InsuredCohortsContent acquisitions={payments.acquisitions} referenceDate={aggregates.financialHealth.referenceDate} {...bounds} /> : <EmptyChart text="Coortes indisponíveis." />}
       </AnalyticsCard>;
     }
     case "collection":
