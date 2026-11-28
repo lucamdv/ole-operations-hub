@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { PolicySyncCallbackSchema } from "@/lib/policies.functions";
+import { callbackOriginalEmissionDates } from "@/lib/excelsior/original-emission";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -279,6 +280,7 @@ async function handlePolicySyncCallback(
     num: string;
     seq: number;
     premio: number;
+    originalDates: string[];
     // Payload bruto do documento; `endorsements` preserva isso integralmente.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     proposta: any;
@@ -316,6 +318,7 @@ async function handlePolicySyncCallback(
           num,
           seq: parseInt(num, 10) || 0,
           premio: Number(e.premio_liquido ?? 0) || 0,
+          originalDates: callbackOriginalEmissionDates(num, e, item),
           proposta,
         });
       }
@@ -330,6 +333,7 @@ async function handlePolicySyncCallback(
       num,
       seq: parseInt(num, 10) || 0,
       premio: Number(item.premio_liquido ?? 0) || 0,
+      originalDates: callbackOriginalEmissionDates(num, item),
       proposta: item.proposta ?? {},
     });
   }
@@ -344,11 +348,17 @@ async function handlePolicySyncCallback(
       m = new Map<string, FlatEndo>();
       byPolicy.set(e.apolice, m);
     }
+    const prior = m.get(e.num);
+    if (prior?.originalDates.length) {
+      e.originalDates = [...new Set([...prior.originalDates, ...e.originalDates])].sort();
+    }
     m.set(e.num, e);
   }
 
   let processed = 0;
   let insertedEndos = 0;
+  let originalDatesFailed = 0;
+  let originalDatesConflicted = 0;
   const syncChanges: Array<{
     leg: "emissoes";
     entity_type: "apolice" | "endosso";
@@ -464,6 +474,20 @@ async function handlePolicySyncCallback(
       continue;
     }
 
+    if (baseDocument?.originalDates.length) {
+      const { data: outcome, error: dateError } = await supabaseAdmin.rpc(
+        "reconcile_original_emission",
+        {
+          p_policy_number: numero,
+          p_batch_id: runId,
+          p_operation: "sync",
+          p_dates: baseDocument.originalDates,
+        },
+      );
+      if (dateError || outcome === "missing") originalDatesFailed++;
+      if (outcome === "conflict") originalDatesConflicted++;
+    }
+
     const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
     const policyAfter = {
       numero_apolice: numero,
@@ -565,6 +589,10 @@ async function handlePolicySyncCallback(
   await recordSyncChanges(runId, syncChanges);
   await refreshSyncRunCounters(runId);
 
+  if (originalDatesFailed > 0) {
+    return json({ error: "Falha ao registrar datas originais", originalDatesFailed }, 503);
+  }
+
   const { markSyncLeg } = await import("@/lib/sync-legs.server");
   await markSyncLeg(runId, "emissoes", { status: "success", total: processed });
 
@@ -573,6 +601,7 @@ async function handlePolicySyncCallback(
     run_id: runId,
     processed,
     endorsements: insertedEndos,
+    original_dates_conflicted: originalDatesConflicted,
     duration_ms: durationMs,
   });
 }

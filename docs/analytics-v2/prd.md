@@ -2,6 +2,12 @@
 
 O Analytics serve à leitura executiva e à investigação financeira, operacional e contratual. A Visão Geral reúne os KPIs autorizados. Financeiro, Carteira e Operacional exibem seus módulos, com filtros contextuais e comparações na mesma interface do Cockpit.
 
+O catálogo reúne **19 módulos ativos**, sendo sete financeiros, oito de carteira e quatro operacionais. Repasses Excelsior integra o Financeiro e permanece protegido. A DP-02 foi revogada e CAC saiu do escopo. A DP-01 define LTV como prêmio bruto acumulado efetivamente pago em USD pelo segurado, considerando suas apólices e as transferências já reconciliadas.
+
+A aquisição é o primeiro pagamento efetivo comprovado do segurado. A data de emissão original é um evento documental independente. O CPF normalizado e válido identifica o segurado no backend, após a elegibilidade das apólices. A interface, as exportações e os logs analíticos recebem apenas os agregados autorizados. CPF ausente ou inválido gera lacuna de cobertura.
+
+O mapa inclui heatmap agregado por município, além dos recortes Brasil, Estado e Município. A perspectiva intramunicipal depende de uma fonte agregada segura. Os limites de supressão e o sigilo de endereço de segurado se aplicam também a filtros e comparações.
+
 ## DP-22 — Situação contratual
 
 Composição, perfil, exposição e completude da carteira atual usam apólices ativas por padrão. **Situação das Apólices** começa com Ativas, Suspensas e Canceladas, pois descreve a carteira atual inteira. Cada módulo aplicável aceita qualquer combinação. A última seleção pertence ao usuário e ao módulo. A restauração usa o padrão do catálogo. A seleção explicitamente vazia continua vazia ao reabrir.
@@ -10,7 +16,7 @@ Os filtros contextuais mostram as dimensões aplicáveis ao módulo. As janelas 
 
 A situação é contratual. Inadimplência financeira por si só mantém a apólice ativa. A elegibilidade é aplicada às apólices antes de consolidar segurados, beneficiários ou clientes distintos. Os mesmos critérios precisam acompanhar gráficos, KPIs, numeradores e denominadores, mapas, insights, drill-down, comparações, exportações, relatórios e apresentação.
 
-Em uma análise histórica, a situação é a que vigorava na data de referência. A posição atual da apólice só pode ser usada com o rótulo de posição atual. Se eventos ou snapshots confiáveis faltarem, a perspectiva histórica fica indisponível. Retenção, churn, cohorts, cancelamentos, LTV, CAC, emissões, auditorias, recebimentos e obrigações seguem seus próprios contratos.
+Em uma análise histórica, a situação é a que vigorava na data de referência. A posição atual da apólice só pode ser usada com o rótulo de posição atual. Se eventos ou snapshots confiáveis faltarem, a perspectiva histórica fica indisponível. Retenção, churn, cohorts, cancelamentos, LTV, emissões, auditorias, recebimentos e obrigações seguem seus próprios contratos.
 
 ## Aceite
 

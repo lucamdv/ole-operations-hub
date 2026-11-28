@@ -266,7 +266,7 @@ async function syncPoliciesAndEndorsements(runId: string, client: ExcelsiorMotor
     return mapWithConcurrency(documents, documentConcurrency, async (documentNumber) => {
       await assertRunActive(runId);
       const raw = await client.getIssuanceDocument(documentNumber);
-      return normalizeEmissionDocument(raw, policyNumber, documentNumber);
+      return normalizeEmissionDocument(raw, policyNumber, documentNumber, policy.data_emissao);
     });
   });
 

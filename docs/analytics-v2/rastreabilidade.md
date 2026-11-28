@@ -10,14 +10,13 @@
 | 4 | Evolução da Inadimplência | Base efetiva na data, preservar denominador contratual da taxa. | Implementado parcialmente | Captura de posições em homologação e série com cobertura explícita. Sem retroatividade. Sessões reais do Preview pendentes. |
 | 5 | Repasses Excelsior | Componente e elegibilidade protegidos. | Implementado | Gráfico protegido e período externo no Financeiro. Guardas de igualdade com o baseline. |
 | 6 | Composição do Prêmio | Ativas no contratado atual, perspectivas emitida e recebida têm elegibilidade própria. | Implementado parcialmente | Contratado por cobertura e situação. Perspectivas de emissão e recebimento por cobertura pendentes. |
-| 7 | LTV | Histórico completo do cliente elegível. | Implementado parcialmente | Prêmio bruto realizado está disponível no histórico conciliado. LTV por cliente depende de identidade estável. Perspectivas econômicas dependem de atribuição comprovada. |
-| 8 | CAC | Aquisição no período e clientes distintos. | Bloqueado por dependência identificada | Contratual exige aquisição atribuível e regra de custo. Efetivo exige custos realmente incorridos. Nenhuma das perspectivas pode substituir a outra. |
+| 7 | LTV | Prêmio bruto acumulado efetivamente pago pelo segurado em USD. | Implementado parcialmente | Conciliação por cadeia e cobertura de CPF válido. |
 | 9 | Evolução da Carteira Ativa | Base e transições efetivas em cada fechamento. | Implementado parcialmente | Captura prospectiva imutável em homologação e série por posição registrada. Não há série anterior comprovada. |
 | 10 | Situação das Apólices | Três situações no padrão da posição atual, qualquer combinação disponível. | Implementado | Filtro com três situações por padrão e cobertura. Tabela e Excel usam o recorte visível. |
 | 11 | Retenção, Cancelamentos e Churn | Preservar populações, causas definitivas e eventos históricos. | Implementado parcialmente | Transições verificadas em fixtures. Identidade estável e trilha efetiva pendentes. |
 | 12 | Distribuição Etária | Ativas no perfil atual. | Implementado parcialmente | Histograma com recortes, tabela e Excel por apólice. Segurados distintos dependem de validação entre contratos. |
 | 13 | Distribuição de Profissões | Ativas no perfil atual, deduplicar após elegibilidade. | Implementado parcialmente | Ranking por apólice, CBO, busca, tabela e Excel no recorte. Unidade de segurado depende de identidade estável. |
-| 14 | Inteligência Geográfica | Ativas na exposição atual, privacidade em todos os níveis e combinações. | Implementado parcialmente | Brasil, Estado e Cidade com IBGE, vizinhança entre UFs, zoom, toque e supressão. Heatmap intramunicipal depende de fonte agregada segura. |
+| 14 | Inteligência Geográfica | Ativas na exposição atual, com heatmap agregado por município e privacidade em todos os níveis. | Implementado parcialmente | Brasil, Estado e Cidade com IBGE e supressão. A fonte intramunicipal segura segue como dependência separada. |
 | 15 | Relações de Beneficiários | Ativas na carteira atual, denominador próprio por perspectiva. | Implementado parcialmente | Três perspectivas, Excel e capital básico/acidental separado. Coberturas com divergência posterior ficam em revisão. Vigência da alocação ainda exige confirmação. |
 | 16 | Cohorts | Aquisição e permanência efetiva no histórico. | Implementado parcialmente | Regras de preservação de coorte em fixtures. Dados reais dependem de identidade e histórico de relacionamento. |
 | 17 | Volume de Emissões | Eventos elegíveis no período. | Implementado parcialmente | Documentos contados pela data registrada, grupos mês, trimestre e ano, tipo e tabela. Lacunas documentais ficam sinalizadas. |
@@ -29,8 +28,8 @@
 
 | ID | Decisão vinculante | Evidência ou etapa |
 | --- | --- | --- |
-| DP-01 | LTV em três perspectivas | [Sprint 5](sprint-05.md) e histórico conciliado. Atribuição por cliente e perspectivas econômicas pendentes. |
-| DP-02 | CAC contratual e efetivo | [Sprint 5](sprint-05.md). Separação metodológica mantida; dependências contratual e efetiva independentes. |
+| DP-01 | LTV exclusivamente em prêmio bruto acumulado efetivamente pago em USD pelo segurado. | [Contratos](contratos.md). |
+| DP-02 | Revogada. CAC saiu do escopo. | Ausente do catálogo ativo. |
 | DP-03 | Churn efetivo por cancelamento ou por suspensão após inadimplência. Risco de cliente ativo distingue atraso e pré-suspensão. | [Sprint 5](sprint-05.md), RN-05, RN-10, RN-11 e RN-12. Fonte temporal pendente. |
 | DP-04 | Recuperação e coorte original | Recuperação preserva a coorte em testes históricos. Trilha e identidade reais pendentes. |
 | DP-05 | Obrigações elegíveis no fechamento, recuperação elegível, valor anual no mês de renovação e expectativa inicial imutável. | [Metodologia atual](metodologia-previsao.md). População congelada comparável e migração ensaiada localmente. |
@@ -54,4 +53,4 @@
 
 ## Regras complementares
 
-As [13 regras operacionais](regras-operacionais.md) mantêm 22 decisões, 20 módulos e as Sprints 0 a 9. RN-03 distingue cadeias comprovadas. RN-08 preserva valor e competência original quando o pagamento é comprovado, mesmo com nova baixa na sucessora. Os testes cobrem cadeias independentes, transferência comprovada, competência ausente, identidade ambígua, efeitos na previsão e LTV. Os cálculos de domínio usam fixtures e o relatório multidocumento usa agregados somente leitura.
+As [13 regras operacionais](regras-operacionais.md) seguem vigentes nas Sprints 0 a 9. São 19 módulos ativos, incluindo Repasses Excelsior. A numeração conserva a DP-02 revogada para rastreabilidade. RN-03 distingue cadeias comprovadas. RN-08 preserva valor e competência original quando o pagamento é comprovado, mesmo com nova baixa na sucessora. Os testes cobrem cadeias independentes, transferência comprovada, competência ausente, identidade ambígua, efeitos na previsão e LTV. Os cálculos de domínio usam fixtures e o relatório multidocumento usa agregados somente leitura.
