@@ -171,7 +171,7 @@ export function InsuredCohortsContent({
   return (
     <div className="space-y-3">
       {rows.length ? (
-        <div role="region" aria-label="Matriz de aquisição e permanência" tabIndex={0} className="max-h-72 min-w-0 max-w-full overflow-auto overscroll-x-contain rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <div role="region" aria-label="Matriz de aquisição e permanência" tabIndex={0} className="relative max-h-72 min-w-0 max-w-full overflow-auto overscroll-x-contain rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <table className="w-full border-separate border-spacing-0 whitespace-nowrap text-xs tabular-nums">
             <thead className="sticky top-0 z-10 bg-muted">
               <tr>
@@ -186,10 +186,11 @@ export function InsuredCohortsContent({
                   <th scope="row" className="sticky left-0 border-t border-border bg-background px-2 py-2 text-left font-medium"><time dateTime={month}>{asMonth(month)}</time></th>
                   <td className="border-t border-border px-2 py-2 text-right font-medium">{formatInt(insuredCount)}</td>
                   {cells.map((cell, offset) => (
-                    <td key={offset} className="border-t border-border px-2 py-2 text-center text-muted-foreground">
-                      {cell.status === "future" ? <span className="sr-only">Futuro</span> : cell.status === "verified" ? (
+                    <td key={offset} className="border-t border-border px-2 py-2 text-center text-muted-foreground"
+                      aria-label={cell.status === "future" ? "Futuro" : cell.status === "unknown" ? "Sem evidência" : undefined}>
+                      {cell.status === "future" ? null : cell.status === "verified" ? (
                         <span title={`${cell.recovered} recuperados na coorte original`}>{formatInt(cell.retained)} · {percent.format(cell.percent)}%</span>
-                      ) : <><span aria-hidden="true">–</span><span className="sr-only">Sem evidência</span></>}
+                      ) : <span aria-hidden="true">–</span>}
                     </td>
                   ))}
                 </tr>
