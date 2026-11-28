@@ -120,7 +120,31 @@ try {
   }
   assert.equal((await db.query("SELECT count(*) FROM public.endorsements WHERE data_emissao_original IS NOT NULL")).rows[0].count, "0");
   assert.equal((await db.query("SELECT count(*) FROM homolog.endorsements WHERE proposta = '{\"itens\":[]}'")).rows[0].count, "4");
+  const publicFixture = { schema: "public", project: "abcdefghijklmnopqrst" };
+  const publicManifest = validateManifest({ version: 1, entries: [applyEntry(1), applyEntry(2)] });
+  const dry = await runBackfill(db, publicManifest, "dry-run", publicFixture);
+  assert.equal(dry.eligible, 2);
+  assert.match(dry.dryRunFingerprint, /^[a-f0-9]{64}$/);
+  const writes = { ...publicFixture, dryRunFingerprint: dry.dryRunFingerprint };
+  assert.equal((await runBackfill(db, publicManifest, "apply", writes)).filled, 2);
+  await assert.rejects(runBackfill(db, publicManifest, "apply", writes), /mudou desde o dry-run/);
+  const confirmed = await runBackfill(db, publicManifest, "dry-run", publicFixture);
+  assert.equal(confirmed.confirmed, 2);
+  assert.equal((await runBackfill(db, publicManifest, "apply", { ...publicFixture, dryRunFingerprint: confirmed.dryRunFingerprint })).already_recorded, 2);
+  await db.query("SELECT public.reconcile_original_emission($1, $2, 'sync', $3::timestamptz[])", [policy(2), id(200), [instant]]);
+  const undo = await runBackfill(db, publicManifest, "rollback", publicFixture);
+  assert.equal(undo.reverted, 1);
+  assert.equal(undo.preserved, 1);
+  assert.equal(await get(1), null);
+  assert.equal(await get(2), instant);
+
+  const invalid = validateManifest({ version: 1, entries: [applyEntry(3), applyEntry(9)] });
+  const invalidDry = await runBackfill(db, invalid, "dry-run", publicFixture);
+  assert.equal(invalidDry.missing, 1);
+  await assert.rejects(runBackfill(db, invalid, "apply", { ...publicFixture, dryRunFingerprint: invalidDry.dryRunFingerprint }), /Documento original ausente/);
+  assert.equal((await db.query("SELECT count(*) FROM public.endorsements WHERE id=$1 AND data_emissao_original IS NOT NULL", [id(13)])).rows[0].count, "0");
   console.log("PASS PostgreSQL: migração espelhada, microssegundos, dry-run, idempotência, rollback, concorrência, grants e isolamento.");
+  console.log("PASS executor produtivo em PostgreSQL descartável: fingerprint da posição, recusa de reprodução obsoleta, missing atômico, idempotência e rollback seletivo.");
 } finally {
   await db?.end();
   if (started) await exec(binary("pg_ctl"), ["-D", data, "-m", "fast", "-w", "stop"], options);

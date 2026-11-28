@@ -61,3 +61,69 @@ test("backfill accepts only an isolated loopback, and validates unique original 
   assert.throws(() => backfill.isolatedConnection("postgresql://x@127.0.0.1:5432/postgres?host=example.com"));
   assert.equal(backfill.isolatedConnection("postgresql://x@127.0.0.1:55422/postgres").host, "127.0.0.1");
 });
+
+test("production target requires an explicit project, public schema and independent manifest fingerprint", async () => {
+  const { productionTarget, validateManifest } = await import("../scripts/backfill-original-emission.mjs");
+  const entries = [{ numero_apolice: policy, numero_endosso: "000000", data_emissao_original: first, source: "api-dual" }];
+  const manifest = validateManifest({ version: 1, entries });
+  const project = "abcdefghijklmnopqrst";
+  const env = {
+    ANALYTICS_BACKFILL_PROJECT_REF: project,
+    ANALYTICS_BACKFILL_SCHEMA: "public",
+    ANALYTICS_BACKFILL_MANIFEST_FINGERPRINT: manifest.fingerprint,
+  };
+  assert.equal(productionTarget(manifest, "dry-run", env).project, project);
+  assert.throws(() => productionTarget(manifest, "dry-run", { ...env, ANALYTICS_BACKFILL_PROJECT_REF: "wrong" }), /projeto/);
+  assert.throws(() => productionTarget(manifest, "dry-run", { ...env, ANALYTICS_BACKFILL_SCHEMA: "homolog" }), /schema/);
+  assert.throws(() => productionTarget(manifest, "dry-run", { ...env, ANALYTICS_BACKFILL_MANIFEST_FINGERPRINT: "0".repeat(64) }), /impressão digital/);
+  assert.throws(() => validateManifest({ version: 1, entries, fingerprint: "0".repeat(64) }), /impressão digital/);
+  const otherBatch = validateManifest({ version: 1, entries, batch: "00000000-0000-4000-8000-000000000000" });
+  assert.throws(() => productionTarget(otherBatch, "dry-run", env), /lote/);
+});
+
+test("production writes require authorization specific to the operation, target and reviewed snapshot", async () => {
+  const { productionTarget, validateManifest } = await import("../scripts/backfill-original-emission.mjs");
+  const manifest = validateManifest({ version: 1, entries: [
+    { numero_apolice: policy, numero_endosso: "000000", data_emissao_original: first, source: "api-dual" },
+  ] });
+  const project = "abcdefghijklmnopqrst";
+  const snapshot = "f".repeat(64);
+  const env = {
+    ANALYTICS_BACKFILL_PROJECT_REF: project,
+    ANALYTICS_BACKFILL_SCHEMA: "public",
+    ANALYTICS_BACKFILL_MANIFEST_FINGERPRINT: manifest.fingerprint,
+  };
+  const authorization = [project, "public", manifest.batch, manifest.fingerprint].join(":");
+  assert.throws(() => productionTarget(manifest, "apply", env), /dry-run/);
+  const reviewed = { ...env, ANALYTICS_BACKFILL_DRY_RUN_FINGERPRINT: snapshot };
+  assert.throws(() => productionTarget(manifest, "apply", reviewed), /autorização/);
+  assert.equal(productionTarget(manifest, "apply", {
+    ...reviewed, ANALYTICS_BACKFILL_AUTHORIZATION: `apply:${authorization}:${snapshot}`,
+  }).dryRunFingerprint, snapshot);
+  assert.throws(() => productionTarget(manifest, "rollback", {
+    ...reviewed, ANALYTICS_BACKFILL_AUTHORIZATION: `apply:${authorization}:${snapshot}`,
+  }), /autorização/);
+  assert.equal(productionTarget(manifest, "rollback", {
+    ...env, ANALYTICS_BACKFILL_AUTHORIZATION: `rollback:${authorization}`,
+  }).schema, "public");
+});
+
+test("production connection requires verified TLS to the exact direct project endpoint", async () => {
+  const { productionConnection } = await import("../scripts/backfill-original-emission.mjs");
+  const project = "abcdefghijklmnopqrst";
+  const host = `db.${project}.supabase.co`;
+  const ca = "synthetic-ca";
+  const direct = `postgresql://executor:password@${host}:5432/postgres`;
+  const config = productionConnection(direct, project, ca);
+  assert.equal(config.host, host);
+  assert.deepEqual(config.ssl, { ca, rejectUnauthorized: true, servername: host });
+  for (const invalid of [
+    "postgresql://executor:password@127.0.0.1:5432/postgres",
+    direct.replace("abcdefghijklmnopqrst", "bcdefghijklmnopqrstu"),
+    direct.replace("5432", "6543"),
+    direct.replace("/postgres", "/anotherdb"),
+    direct + "?sslmode=disable",
+    direct + "#fragment",
+  ]) assert.throws(() => productionConnection(invalid, project, ca), /destino/);
+  assert.throws(() => productionConnection(direct, project), /certificado/);
+});

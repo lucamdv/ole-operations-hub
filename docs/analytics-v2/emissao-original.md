@@ -16,7 +16,24 @@ O manifesto privado verifica chave documental, SHA-256 da chave e igualdade de d
 4. Conferidos os totais, habilite `ANALYTICS_BACKFILL_LOCAL_WRITE=1` para o ensaio isolado e execute o mesmo comando com `apply`. O identificador do lote é estável. A saída tem contagens de operações e impressão digital do manifesto.
 5. Execute `rollback` com o mesmo manifesto para reverter apenas preenchimentos daquele lote. A guarda preserva alterações ou confirmações posteriores. Use `dry-run` novamente para verificar a posição.
 
-A CLI restringe a operação a `homolog` no loopback. Produção exige autorização e procedimento de aplicação próprios após aprovação do checklist.
+A operação padrão continua restrita a `homolog` no loopback.
+
+## Executor produtivo preparado
+
+O modo explícito `--production` exige destino direto `db.<projeto>.supabase.co:5432/postgres`, TLS com validação de hostname e CA do projeto. O operador informa o projeto e o schema `public`. A credencial PostgreSQL permanece no ambiente privado do processo. O executor recusa instâncias de pooler, queries na URL e destinos divergentes.
+
+Variáveis da janela aprovada:
+
+| Variável | Finalidade |
+| --- | --- |
+| `ANALYTICS_BACKFILL_PROJECT_REF` e `ANALYTICS_BACKFILL_SCHEMA` | Identificação explícita do projeto e de `public`. |
+| `ANALYTICS_BACKFILL_PRODUCTION_DB_URL` e `ANALYTICS_BACKFILL_CA_FILE` | Conexão direta privada e certificado da instância. |
+| `ANALYTICS_BACKFILL_MANIFEST_FINGERPRINT` | SHA-256 canônico do manifesto aprovado. O lote deve derivar dele. |
+| `ANALYTICS_BACKFILL_DRY_RUN_FINGERPRINT` | Fingerprint da leitura revisada para a aplicação. Mudanças na posição interrompem o lote. |
+| `ANALYTICS_BACKFILL_AUTHORIZATION` | Aplicação usa `apply:<projeto>:public:<lote>:<manifesto>:<dry-run>`. Reversão usa `rollback:<projeto>:public:<lote>:<manifesto>`. |
+| `ANALYTICS_BACKFILL_PG_DRIVER` | Entrada absoluta de uma instalação privada e auditada do driver `pg`, caso o módulo não esteja disponível no checkout. |
+
+Os comandos seguem `node scripts/backfill-original-emission.mjs <manifesto> <modo> --production`. O dry-run usa transação somente leitura. A aplicação e a reversão são transacionais, com bloqueio do lote, espera limitada e reconciliação por original. Uma reaplicação precisa de nova posição revisada se a anterior mudou. O registro de rollback só reverte uma data preenchida pelo lote que permaneça sem confirmação posterior. A janela produtiva aguarda aprovação do Product Owner.
 
 ## Backlog de fonte
 

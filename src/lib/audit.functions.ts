@@ -308,7 +308,7 @@ export const getSystemStatus = createServerFn({ method: "GET" })
         .maybeSingle(),
       supabaseAdmin
         .from("policy_sync_runs")
-        .select("id, status, created_at")
+        .select("id, status, created_at, emissions_added, emissions_updated, billing_added, billing_updated, billing_fallback_resolved")
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle()
@@ -329,7 +329,17 @@ export const getSystemStatus = createServerFn({ method: "GET" })
       status_geral: string | null;
       raw: unknown;
     } | null;
-    const sync = lastSync as { status: string; created_at: string } | null;
+    const sync = lastSync;
+    const changes = sync
+      ? [sync.emissions_added, sync.emissions_updated, sync.billing_added, sync.billing_updated, sync.billing_fallback_resolved]
+      : [];
+    const lastSyncRevision =
+      sync &&
+      (sync.status === "success" ||
+        sync.status === "partial" ||
+        (sync.status === "error" && changes.some((count) => (count ?? 0) > 0)))
+        ? JSON.stringify([sync.id, sync.status, ...changes])
+        : null;
 
     // Só os resultados antigos recalculam a taxa com exceções atuais.
     let aprovadosAjustado = run?.aprovados ?? 0;
@@ -387,5 +397,6 @@ export const getSystemStatus = createServerFn({ method: "GET" })
       lastRunPartial: coverage.partial,
       lastSyncAt: sync?.created_at ?? null,
       lastSyncStatus: sync?.status ?? null,
+      lastSyncRevision,
     };
   });

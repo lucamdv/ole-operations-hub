@@ -9,6 +9,7 @@ import { isCivilDate } from "./date-filter.ts";
 import {
   reconcileObligations,
   type DocumentaryInstallment,
+  type Reconciliation,
   type ReconciliationIssue,
   type VerifiedReplacement,
 } from "./financial-reconciliation.ts";
@@ -57,6 +58,7 @@ interface ForecastObligationEvidence {
 interface ReceiptProjectionEvidence {
   obligations: ForecastObligationEvidence[];
   ineligiblePolicies: Set<string>;
+  reconciliation: Reconciliation;
 }
 
 const privateForecastEvidence = new WeakMap<FinancialReadModel, ReceiptProjectionEvidence>();
@@ -571,6 +573,7 @@ export function buildFinancialReadModel(
   }
   privateForecastEvidence.set(result, {
     obligations,
+    reconciliation,
     ineligiblePolicies: new Set(
       [...policyStatuses].filter(([, status]) => canStillPay(status) === false).map(([id]) => id),
     ),

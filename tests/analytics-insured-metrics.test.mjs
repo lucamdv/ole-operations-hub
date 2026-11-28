@@ -1,6 +1,49 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+test("auditoria fecha a ponte com transferência, competências e identidades distintas", async () => {
+  const { auditCandidateLtv } = await import("../scripts/reconcile-analytics-ltv.mjs");
+  const parcel = [["1", [["USD", "100.00"]]]];
+  const bill = (policy, document, date) => [
+    policy, document, "1", "Total", "Ativa", date, "2026-10-11", "100.00",
+  ];
+  const result = auditCandidateLtv({
+    as_of: "2026-11-28",
+    policies: [[1, [[1]], parcel], [2, [[2]], parcel], [3, [], parcel], [4, [[4]], parcel]],
+    endorsements: [
+      [1, "000000", "", [[1]], parcel],
+      [1, "000001", "C", [], [], "CANCELA OS EFEITOS DO DOCUMENTO 000000", "000000", "SUBSTITUICAO"],
+      [1, "000002", "A", [[1]], parcel, "SUBSTITUINDO O DOCUMENTO 000000"],
+      [2, "000000", "", [[2]], parcel],
+      [3, "000000", "", [], parcel],
+      [4, "000000", "", [[3]], parcel],
+    ],
+    billing: [
+      bill(1, "000000", "2026-10-11T12:00:00Z"),
+      bill(1, "000002", "2026-11-11T12:00:00Z"),
+      bill(2, "000000", null),
+      bill(3, "000000", "2026-10-11T12:00:00Z"),
+      bill(4, "000000", "2026-10-11T12:00:00Z"),
+      [4, "000003", "1", "Total", "Ativa", "2026-10-11T12:00:00Z", "2026-10-12", "17.69"],
+    ],
+    observed: { count: 6, usd_cents: 51769, unknown_amount_count: 0 },
+  });
+  assert.deepEqual(result.bridge, {
+    duplicate: { count: 1, usdCents: 10000 },
+    indeterminate: { count: 1, usdCents: 1769 },
+    identityConflict: { count: 1, usdCents: 10000 },
+    identityMissing: { count: 1, usdCents: 10000 },
+    undatedLtv: { count: 1, usdCents: 10000 },
+    datedLtv: { count: 1, usdCents: 10000 },
+  });
+  assert.deepEqual(result.provenTransfers, { count: 1, usdCents: 10000 });
+  assert.equal(result.eligibleCash.count, 4);
+  assert.equal(result.candidate.totalUsdCents, 20000);
+  assert.deepEqual(result.candidate.monthly.map(({ month, usdCents }) => [month, usdCents]), [["2026-10", 10000]]);
+  assert.equal(result.indeterminateRecords[0].row, 6);
+  assert.doesNotMatch(JSON.stringify(result), /0000000000000|01000000/);
+});
+
 const valid = "529.982.247-25";
 const another = "111.444.777-35";
 const party = (id) => ({ papel_parte: "SEGURADO", documentos_identificacao: [{ tipo_identificacao: "CPF", valor_identificacao: id }] });

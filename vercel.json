@@ -1,9 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "fluid": true,
-  "git": {
-    "deploymentEnabled": {
-      "feat/analytics-v2": false
-    }
-  }
+  "fluid": true
 }
