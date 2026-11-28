@@ -13,6 +13,7 @@ import {
   type VerifiedReplacement,
 } from "./financial-reconciliation.ts";
 import { deriveReconciledCollection } from "./reconciled-financial-metrics.ts";
+import { summarizeInsuredPayments } from "./insured-metrics.server.ts";
 import { canStillPay, type ReceiptCandidate } from "./receipt-forecast.ts";
 import { fortalezaDateKey } from "../kpis/derive.ts";
 import type { PolicyStatus } from "../policies/status.ts";
@@ -148,6 +149,7 @@ export function buildFinancialReadModel(
     policyStatuses: ReadonlyMap<string, PolicyStatus>;
     approvedPredecessors?: ReadonlyMap<string, string>;
     collectionBounds?: CollectionBounds;
+    insuredByPolicy?: ReadonlyMap<string, string>;
   },
 ) {
   const { asOf, thresholdDays, policyStatuses } = options;
@@ -435,6 +437,9 @@ export function buildFinancialReadModel(
   }
   const result = {
     asOf,
+    insuredPayments: options.insuredByPolicy
+      ? summarizeInsuredPayments(reconciliation, options.insuredByPolicy, asOf)
+      : undefined,
     collection: summarizeCollectionPosition(
       reconciliation,
       {

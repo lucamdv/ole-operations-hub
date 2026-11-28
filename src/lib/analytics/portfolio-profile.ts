@@ -1,6 +1,8 @@
 import { unwrapProposta } from "../excelsior/translate.ts";
 import cbo from "./cbo-occupations.json" with { type: "json" };
 import { ageAtDate, type PortfolioPolicyInput } from "./dashboard-core.ts";
+import { readInsuredCpf } from "./insured-identity.server.ts";
+import type { PortfolioState } from "./contract-scope.ts";
 import {
   normalizeProfessionText,
   type PortfolioAgePartition,
@@ -13,6 +15,22 @@ type PolicySource = Omit<PortfolioPolicyInput, "coverages" | "issuanceMonth"> & 
   coverageStartMonth: string | null;
   proposta: unknown;
 };
+
+export interface InsuredProfileScope {
+  states: readonly PortfolioState[];
+  coverage: string | null;
+  from: string | null;
+  to: string | null;
+}
+
+function coverageIdentity({ code, name }: PolicySource["coverages"][number]) {
+  const label = name.trim() || code?.trim();
+  if (!label) return null;
+  return {
+    id: code?.trim() ? `code:${normalizeProfessionText(code)}` : `name:${normalizeProfessionText(label)}`,
+    label,
+  };
+}
 
 // Include official titles and synonyms. Ambiguous strings have no inferred classification.
 const titles = new Map<string, string>();
@@ -103,6 +121,60 @@ function classifyProfession(proposal: unknown) {
   };
 }
 
+/** Filter policies first. Keep identities only in this in-memory aggregation. */
+export function deriveScopedInsuredProfile(
+  policies: readonly PolicySource[],
+  referenceDate: string,
+  scope: InsuredProfileScope,
+) {
+  const groups = new Map<string, PolicySource[]>();
+  const from = scope.from?.slice(0, 7);
+  const to = scope.to?.slice(0, 7);
+  let eligiblePolicies = 0;
+  let policiesWithoutIdentity = 0;
+  let policiesWithoutCoverageStartMonth = 0;
+  for (const policy of policies) {
+    if (!scope.states.includes(policy.state) ||
+        (scope.coverage && !policy.coverages.some(item => coverageIdentity(item)?.id === scope.coverage))) continue;
+    const month = policy.coverageStartMonth;
+    if (!month && (from || to)) {
+      policiesWithoutCoverageStartMonth++;
+      continue;
+    }
+    if (month && ((from && month < from) || (to && month > to))) continue;
+    eligiblePolicies++;
+    const cpf = readInsuredCpf(policy.proposta);
+    if (!cpf) {
+      policiesWithoutIdentity++;
+      continue;
+    }
+    const group = groups.get(cpf) ?? [];
+    group.push(policy);
+    groups.set(cpf, group);
+  }
+  const age = { total: groups.size, ages: {} as Record<number, number> };
+  const profession = { total: groups.size, counts: {} as Record<string, number>, unrecognized: 0, conflicting: 0 };
+  const professionLabels: Record<string, string> = {};
+  for (const group of groups.values()) {
+    const births = new Set(group.flatMap(policy => policy.birthDate ? [policy.birthDate.slice(0, 10)] : []));
+    if (births.size === 1) {
+      const value = ageAtDate([...births][0]!, referenceDate);
+      if (value !== null) age.ages[value] = (age.ages[value] ?? 0) + 1;
+    }
+    const occupations = group.map(policy => classifyProfession(policy.proposta));
+    const codes = new Set(occupations.flatMap(item => item.code ? [item.code] : []));
+    if (codes.size > 1 || occupations.some(item => item.conflicting)) profession.conflicting++;
+    else if (occupations.some(item => item.unrecognized)) profession.unrecognized++;
+    else if (codes.size === 1) {
+      const code = [...codes][0]!;
+      profession.counts[code] = (profession.counts[code] ?? 0) + 1;
+      professionLabels[code] = titles.get(code)!;
+    }
+  }
+  return { referenceDate, insuredCount: groups.size, eligiblePolicies, policiesWithoutIdentity,
+    policiesWithoutCoverageStartMonth, age, profession, professionLabels };
+}
+
 /** Returns grouped counts. Proposal text, birth date and policy identity remain on the server. */
 export function derivePortfolioProfile(
   policies: readonly PolicySource[],
@@ -122,14 +194,11 @@ export function derivePortfolioProfile(
     const profession = classifyProfession(policy.proposta);
     const coverageStartMonth = policy.coverageStartMonth;
     const coverageIds = new Set<string | null>([null]);
-    for (const { code, name } of policy.coverages) {
-      const label = name.trim() || code?.trim();
-      if (!label) continue;
-      const id = code?.trim()
-        ? `code:${normalizeProfessionText(code)}`
-        : `name:${normalizeProfessionText(label)}`;
-      if (!coverages.has(id)) coverages.set(id, label);
-      coverageIds.add(id);
+    for (const item of policy.coverages) {
+      const coverage = coverageIdentity(item);
+      if (!coverage) continue;
+      if (!coverages.has(coverage.id)) coverages.set(coverage.id, coverage.label);
+      coverageIds.add(coverage.id);
     }
 
     for (const coverage of coverageIds) {

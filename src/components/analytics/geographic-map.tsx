@@ -330,9 +330,9 @@ export function GeographicMap({
         {ordered.map(([code, path]) => {
           const territory = territories[code];
           const currentCity = code === cityCode;
-          const contextOnly = Boolean(cityCode && !currentCity);
-          const value = contextOnly ? null : (values[code] ?? null);
-          const fill = currentCity && value !== null ? 4 : geographicFillLevel(value, maximum);
+          const value = values[code] ?? null;
+          const contextOnly = Boolean(cityCode && !currentCity && value === null);
+          const fill = geographicFillLevel(value, maximum);
           const canSelect = Boolean(territory && !currentCity);
           return (
             <g key={code}>

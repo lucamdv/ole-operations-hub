@@ -26,6 +26,7 @@ interface ModuleConfig {
 export const ANALYTICS_MODULES = {
   coveragePremium: { tab: "financial", contract: "active", period: "issuance", width: "half" },
   financialHealth: { tab: "financial", contract: null, period: null, width: "half" },
+  ltv: { tab: "financial", contract: null, period: null, width: "half" },
   repasse: { tab: "financial", contract: null, period: "settlement", width: "full" },
   collection: { tab: "financial", contract: null, period: "due", width: "half" },
   collectionAging: { tab: "financial", contract: null, period: "due", width: "half" },
@@ -37,6 +38,8 @@ export const ANALYTICS_MODULES = {
   professions: { tab: "portfolio", contract: "active", period: "coverageStart", width: "full" },
   beneficiaries: { tab: "portfolio", contract: "active", period: null, width: "full" },
   geography: { tab: "portfolio", contract: "active", period: null, width: "full" },
+  retention: { tab: "portfolio", contract: null, period: null, width: "half" },
+  cohorts: { tab: "portfolio", contract: null, period: "settlement", width: "half" },
   recurrence: { tab: "operational", contract: null, period: "auditMonth", width: "full" },
   inconsistencyRate: { tab: "operational", contract: null, period: "audit", width: "full" },
   corrections: { tab: "operational", contract: null, period: "correction", width: "half" },
@@ -56,7 +59,9 @@ export type RangeModule = {
     : never;
 }[AnalyticsChartId];
 
-export const ANALYTICS_CHART_IDS = Object.keys(ANALYTICS_MODULES) as AnalyticsChartId[];
+// Prior saved comparisons still resolve financialHealth. The active catalog counts the LTV module.
+export const ANALYTICS_CHART_IDS = (Object.keys(ANALYTICS_MODULES) as AnalyticsChartId[])
+  .filter(id => id !== "financialHealth");
 
 export function supportsPeriodOverride(id: AnalyticsChartId): id is RangeModule {
   const period = ANALYTICS_MODULES[id].period;

@@ -1,6 +1,7 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { getAnalyticsAggregates, getAnalyticsCollectionPosition } from "@/lib/analytics.functions";
+import { getAnalyticsAggregates, getAnalyticsCollectionPosition, getAnalyticsInsuredProfile } from "@/lib/analytics.functions";
+import type { InsuredProfileScope } from "@/lib/analytics/portfolio-profile";
 import type { CollectionBounds } from "@/lib/analytics/collection-position";
 
 const authenticated = getRouteApi("/_authenticated");
@@ -28,6 +29,19 @@ export function useAnalyticsCollectionPosition(
     queryKey: ["analytics", "collection", user.id, delinquencyDays, referenceDate, from, to] as const,
     queryFn: () => getAnalyticsCollectionPosition({ data: { delinquencyDays, from, to } }),
     enabled: Boolean(from || to),
+    staleTime: 60_000,
+  });
+}
+
+export function useAnalyticsInsuredProfile(
+  delinquencyDays: number,
+  referenceDate: string,
+  { states, coverage, from, to }: InsuredProfileScope,
+) {
+  const { user } = authenticated.useRouteContext();
+  return useQuery({
+    queryKey: ["analytics", "insured-profile", user.id, delinquencyDays, referenceDate, states, coverage, from, to],
+    queryFn: () => getAnalyticsInsuredProfile({ data: { delinquencyDays, states: [...states], coverage, from, to } }),
     staleTime: 60_000,
   });
 }

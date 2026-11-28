@@ -285,6 +285,8 @@ async function handlePolicySyncCallback(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     proposta: any;
   };
+  const explicitlyOriginal = (sequence: string | null, policy: string) =>
+    sequence !== null && (/^0{1,6}$/.test(sequence.trim()) || sequence.trim() === policy);
 
   // `dados` agora é uma lista plana de endossos novos. Mantemos suporte ao
   // formato antigo (apólice com `historico_endossos` aninhado) expandindo-o.
@@ -318,7 +320,10 @@ async function handlePolicySyncCallback(
           num,
           seq: parseInt(num, 10) || 0,
           premio: Number(e.premio_liquido ?? 0) || 0,
-          originalDates: callbackOriginalEmissionDates(num, e, item),
+          originalDates: explicitlyOriginal(endRaw, apoliceNum) ||
+            (endRaw === null && index === 0 && !unwrapProposta(e.proposta ?? e).tipoEndosso)
+            ? callbackOriginalEmissionDates(num, e, item)
+            : [],
           proposta,
         });
       }
@@ -333,7 +338,7 @@ async function handlePolicySyncCallback(
       num,
       seq: parseInt(num, 10) || 0,
       premio: Number(item.premio_liquido ?? 0) || 0,
-      originalDates: callbackOriginalEmissionDates(num, item),
+      originalDates: explicitlyOriginal(endRaw, apoliceNum) ? callbackOriginalEmissionDates(num, item) : [],
       proposta: item.proposta ?? {},
     });
   }
@@ -359,6 +364,19 @@ async function handlePolicySyncCallback(
   let insertedEndos = 0;
   let originalDatesFailed = 0;
   let originalDatesConflicted = 0;
+  let originalDatesRecovered = 0;
+  async function recordOriginalDates(policy: string, dates: string[]) {
+    if (!dates.length) return null;
+    const { data: outcome, error: dateError } = await supabaseAdmin.rpc("reconcile_original_emission", {
+      p_policy_number: policy,
+      p_batch_id: runId!,
+      p_operation: "sync",
+      p_dates: dates,
+    });
+    if (dateError || outcome === "missing") originalDatesFailed++;
+    if (outcome === "conflict") originalDatesConflicted++;
+    return outcome;
+  }
   const syncChanges: Array<{
     leg: "emissoes";
     entity_type: "apolice" | "endosso";
@@ -475,17 +493,7 @@ async function handlePolicySyncCallback(
     }
 
     if (baseDocument?.originalDates.length) {
-      const { data: outcome, error: dateError } = await supabaseAdmin.rpc(
-        "reconcile_original_emission",
-        {
-          p_policy_number: numero,
-          p_batch_id: runId,
-          p_operation: "sync",
-          p_dates: baseDocument.originalDates,
-        },
-      );
-      if (dateError || outcome === "missing") originalDatesFailed++;
-      if (outcome === "conflict") originalDatesConflicted++;
+      await recordOriginalDates(numero, baseDocument.originalDates);
     }
 
     const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
@@ -584,6 +592,11 @@ async function handlePolicySyncCallback(
     .eq("id", runId);
   if (updErr) return json({ error: updErr.message }, 500);
 
+  for (const original of payload.originais_pendentes) {
+    const dates = callbackOriginalEmissionDates("000000", original);
+    if (await recordOriginalDates(original.numero_apolice, dates) === "filled") originalDatesRecovered++;
+  }
+
   const { recordSyncChanges, refreshSyncRunCounters } =
     await import("@/lib/policy-sync-audit.server");
   await recordSyncChanges(runId, syncChanges);
@@ -602,6 +615,7 @@ async function handlePolicySyncCallback(
     processed,
     endorsements: insertedEndos,
     original_dates_conflicted: originalDatesConflicted,
+    original_dates_recovered: originalDatesRecovered,
     duration_ms: durationMs,
   });
 }

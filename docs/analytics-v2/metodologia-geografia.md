@@ -1,5 +1,7 @@
 # Inteligência Geográfica
 
+O heatmap aplica uma escala comum aos agregados municipais publicáveis no enquadramento, inclusive quando se abre um município. O território selecionado mantém seu contorno e os municípios vizinhos com valor autorizado compartilham a mesma legenda. Municípios sem célula publicável aparecem como contexto cartográfico. Áreas intramunicipais exigem uma fonte agregada independente.
+
 O mapa parte do Brasil por UF e abre a malha municipal da UF selecionada. O recorte municipal realça o território selecionado e desenha os limites públicos das áreas próximas, incluindo municípios de outra UF quando a malha intercepta o enquadramento local. O painel mostra a população residente e o agregado da perspectiva selecionada quando publicável. A posição contratual começa em Ativas. O filtro DP-22 se aplica às métricas da carteira, inclusive ao ranking, à legenda, à dica de leitura e à navegação por teclado. A população residente tem sua própria referência.
 
 A busca aceita nomes, siglas de UF e códigos IBGE. O caminho Brasil → UF → município, as áreas do mapa e a lista de municípios próximos permitem avançar e voltar entre níveis. O mapa dispõe de arraste, pinça, botões de zoom e reenquadramento, navegação por teclado e tela cheia. Os limites vizinhos são uma camada cartográfica neutra. A lista ordena até quatro municípios pelo ponto de rótulo da malha e serve à navegação territorial. Essa distância aproximada não indica fronteira compartilhada.

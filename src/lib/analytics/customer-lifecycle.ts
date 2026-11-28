@@ -28,7 +28,10 @@ function eventsOfType<T extends "end" | "risk">(day: CustomerPolicyEvent[], type
 }
 
 /** Uma linha do tempo por cliente estável. A unidade de fechamento é a data civil efetiva. */
-export function deriveCustomerLifecycle(events: readonly CustomerPolicyEvent[]) {
+export function deriveCustomerLifecycle(
+  events: readonly CustomerPolicyEvent[],
+  confirmedPaymentDates: readonly string[] = [],
+) {
   const days = new Map<string, CustomerPolicyEvent[]>();
   const issues: CustomerPolicyEvent[] = [];
   for (const event of events) {
@@ -47,7 +50,8 @@ export function deriveCustomerLifecycle(events: readonly CustomerPolicyEvent[]) 
     cause: "cancellation" | "delinquency" | "mixed" | "undetermined";
   }> = [];
   const recoveries: string[] = [];
-  let acquiredOn: string | null = null;
+  const acquiredOn = confirmedPaymentDates.filter(isCivilDate).sort()[0] ?? null;
+  let hasPreviousRelationship = false;
 
   for (const date of [...days.keys()].sort()) {
     const day = days.get(date)!;
@@ -97,8 +101,8 @@ export function deriveCustomerLifecycle(events: readonly CustomerPolicyEvent[]) 
       churn.push({ date, cause });
     }
     if (!wasActive && active.size > 0) {
-      if (acquiredOn) recoveries.push(date);
-      else acquiredOn = date;
+      if (hasPreviousRelationship) recoveries.push(date);
+      hasPreviousRelationship = true;
     }
   }
 

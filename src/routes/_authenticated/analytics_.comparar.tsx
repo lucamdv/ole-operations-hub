@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   ANALYTICS_CATALOG,
+  ANALYTICS_CHART_DIRECTORY,
   AnalyticsChartView,
   type AnalyticsChartId,
 } from "@/components/analytics/dashboard-charts";
@@ -62,7 +63,7 @@ export const Route = createFileRoute("/_authenticated/analytics_/comparar")({
   component: ComparisonPage,
 });
 
-const validIds = new Set(ANALYTICS_CATALOG.map((item) => item.id));
+const validIds = new Set(ANALYTICS_CHART_DIRECTORY.map((item) => item.id));
 
 function currentMonthPeriod(month: string) {
   const [year, monthNumber] = month.split("-").map(Number);
@@ -94,7 +95,7 @@ function ComparisonPage() {
   const [savedViewId, setSavedViewId] = useState<string | undefined>();
   const [viewName, setViewName] = useState("Nova visualização");
   const [saveOpen, setSaveOpen] = useState(false);
-  const [addId, setAddId] = useState<AnalyticsChartId>("financialHealth");
+  const [addId, setAddId] = useState<AnalyticsChartId>("ltv");
   const [exporting, setExporting] = useState(false);
   const [recurrenceMonth, setRecurrenceMonth] = useState(() => fortalezaDateKey().slice(0, 7));
   const exportRef = useRef<HTMLDivElement>(null);
@@ -280,7 +281,7 @@ function ComparisonPage() {
       ) : (
         <div ref={exportRef} className="grid items-start gap-4 xl:grid-cols-2">
           {charts.map((chart, index) => {
-            const meta = ANALYTICS_CATALOG.find((item) => item.id === chart.id)!;
+            const meta = ANALYTICS_CHART_DIRECTORY.find((item) => item.id === chart.id)!;
             const bounds = resolveRange(chart.range);
             const showsPeriod = supportsPeriodOverride(chart.id);
             const instance = chart.instanceKey ?? chart.id;

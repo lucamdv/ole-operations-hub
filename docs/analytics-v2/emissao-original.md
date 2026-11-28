@@ -4,9 +4,11 @@ O motor transporta os instantes corroboráveis de listagem e detalhe antes de es
 
 A migration adiciona `endorsements.data_emissao_original timestamptz(6)`, anulável e restrita ao sequencial `000000`. A observação registra lote e candidatos em tabela restrita. Sob bloqueio da linha original, valores diferentes são registrados como conflito e o atual é preservado. A sincronia de um endosso posterior e a ausência de data em outro lote não alteram o campo.
 
+Se o original já estiver registrado sem data, a sincronização direta pode recuperar o metadado em um lote próprio usando listagem e detalhe. A recuperação segue o mesmo controle de conflitos e preserva a proposta vigente. Essa via cobre uma falha transitória de gravação e permite detectar a disponibilização posterior da data.
+
 ## Backfill em PostgreSQL descartável
 
-O manifesto privado de 67 originais verifica chave documental, SHA-256 da chave e igualdade de detalhe e listagem. Cinquenta casos também têm confirmação do legado e 17 usam as duas respostas preservadas. O manifesto real permanece fora do Git. O ensaio de escrita usa fixtures sintéticas.
+O manifesto privado verifica chave documental, SHA-256 da chave e igualdade de detalhe e listagem. A cobertura por fonte e a reconciliação ficam no relatório privado, junto ao manifesto. O ensaio de escrita usa fixtures sintéticas.
 
 1. Provisione o PostgreSQL descartável no loopback com os schemas espelhados e aplique a migration nesse destino.
 2. Prepare um manifesto JSON no formato `{"version":1,"entries":[{"numero_apolice":"<chave original>","numero_endosso":"000000","data_emissao_original":"2026-04-01T01:15:12.123456Z","source":"api-dual"}]}`. Use `legacy-and-api` quando houver confirmação histórica adicional.

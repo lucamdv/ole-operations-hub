@@ -7,6 +7,7 @@ import {
   normalizeGeographicName,
 } from "./geography-catalog.ts";
 import type { GeographicAnalytics, PublishedGeographicMetric } from "./geography.ts";
+import { insuredPartCpf } from "./insured-identity.server.ts";
 
 const MIN_DISTINCT_PEOPLE = 5;
 const BR_COUNTRIES = new Set(["BR", "BRA", "BRASIL", "BRAZIL", "076", "76"]);
@@ -86,30 +87,8 @@ export function readPolicyTerritory(source: unknown): Territory | null {
   return findTerritory(insuredPart(unwrapProposta(source).proposta));
 }
 
-function verifiedCpf(input: unknown): string | null {
-  if (typeof input !== "string" || !/^\d{11}$|^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(input.trim())) {
-    return null;
-  }
-  const cpf = input.replace(/\D/g, "");
-  if (/^(\d)\1{10}$/.test(cpf)) return null;
-  const digits = Array.from(cpf, Number);
-  for (const index of [9, 10]) {
-    const sum = digits
-      .slice(0, index)
-      .reduce((total, digit, i) => total + digit * (index + 1 - i), 0);
-    if (((sum * 10) % 11) % 10 !== digits[index]) return null;
-  }
-  return cpf;
-}
-
 function privacySubject(insured: Record<string, unknown>): string | null {
-  const documents = records(insured.documentos_identificacao).filter(
-    (doc) => normalizeGeographicName(doc.tipo_identificacao) === "CPF",
-  );
-  const cpf = new Set(
-    documents.flatMap(({ valor_identificacao }) => verifiedCpf(valor_identificacao) ?? []),
-  );
-  return cpf.size === 1 ? [...cpf][0]! : null;
+  return insuredPartCpf(insured);
 }
 
 function capitalCents(proposal: Record<string, unknown>): number | null {

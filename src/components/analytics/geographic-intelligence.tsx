@@ -183,6 +183,15 @@ export function GeographicIntelligence({
     })
     .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name, "pt-BR"));
   const maximum = ranked[0]?.value ?? 0;
+  // At city scale, draw neighboring municipal aggregates from the same published slice.
+  const heatValues = currentCity
+    ? Object.fromEntries(mapShapes.map(([code]) => [
+        code, readGeographicMetric(aggregates, code, metric, contractStates),
+      ]))
+    : values;
+  const heatMaximum = currentCity
+    ? Math.max(0, ...Object.values(heatValues).map(value => value ?? 0))
+    : maximum;
   const search = normalizeGeographicName(query.replace(/[-,/]+/g, " "));
   const results =
     searchOpen && search
@@ -504,8 +513,8 @@ export function GeographicIntelligence({
             scopeShape={cityBounds ?? nationalBounds}
             cityCode={currentCity?.code ?? null}
             territories={mapTerritories}
-            values={values}
-            maximum={maximum}
+            values={heatValues}
+            maximum={heatMaximum}
             location={selectedTerritory}
             valueLabel={labelValue}
             onDrill={showRegion}
@@ -523,24 +532,25 @@ export function GeographicIntelligence({
               </button>
             </div>
           )}
-          <div className="geo-map-legend" aria-label="Legenda do mapa">
-            {!currentCity && maximum > 0 && (
+          <div className="geo-map-legend" aria-label={currentState ? "Legenda do mapa de calor por município" : "Legenda do mapa"}>
+            {currentState && <span>Mapa de calor por município</span>}
+            {heatMaximum > 0 && (
               <div
                 className="geo-scale"
-                aria-label={`${metricLabel}, de zero a ${labelValue(maximum)}`}
+                aria-label={`${metricLabel}, de zero a ${labelValue(heatMaximum)}`}
               >
                 <span className="tabular-nums">{valueLabel(metric, 0, true)}</span>
                 <div className="geo-scale-swatches" aria-hidden="true">
                   {[1, 2, 3, 4, 5].map((level) => (
                     <span
                       key={level}
-                      title={`Até ${labelValue((level / 5) ** 2 * maximum)}`}
+                      title={`Até ${labelValue((level / 5) ** 2 * heatMaximum)}`}
                       style={{ backgroundColor: `var(--geo-fill-${level})` }}
                     />
                   ))}
                 </div>
-                <span className="tabular-nums" title={labelValue(maximum)}>
-                  {valueLabel(metric, maximum, true)}
+                <span className="tabular-nums" title={labelValue(heatMaximum)}>
+                  {valueLabel(metric, heatMaximum, true)}
                 </span>
               </div>
             )}

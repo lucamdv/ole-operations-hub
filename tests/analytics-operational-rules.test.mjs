@@ -423,9 +423,11 @@ test("24 nova contratação após suspensão recupera o relacionamento", () => {
   assert.deepEqual(r.recoveries, ["2026-05-01"]);
 });
 test("25 recuperação mantém a data original de aquisição da coorte", () => {
+  const events = [start(), end(), start("b", "2026-05-01")];
+  assert.equal(deriveCustomerLifecycle(events).acquiredOn, null);
   assert.equal(
-    deriveCustomerLifecycle([start(), end(), start("b", "2026-05-01")]).acquiredOn,
-    "2026-01-01",
+    deriveCustomerLifecycle(events, ["2026-05-03", "2026-01-15"]).acquiredOn,
+    "2026-01-15",
   );
 });
 test("26 recuperação não apaga o churn histórico", () => {
@@ -486,7 +488,13 @@ test("29 Repasses Excelsior preserva o gráfico, as fontes, as regras e o pipeli
     assert.equal(sha256(normalizedSource(file).split(start)[1].split(end)[0]), expected, file);
   }
 });
-test("30 motores operacionais e callbacks permanecem idênticos à base", () => {
+test("30 motores preservam a revisão aprovada com alteração isolada de data de emissão", () => {
+  // Billing sections must still match the baseline before the approved issuance patch.
+  for (const [file, start, expected] of [
+    ["src/lib/excelsior/motor-sync.server.ts", "async function syncBilling(", "b801a3f1b07c98e212978c9e7f893ae891b3d2dfc3752dac5859689b33594cf8"],
+    ["src/lib/excelsior/motor-sync.core.ts", "interface BillingState {", "dd64b240c992eee708e332903b200deba98d010a15f4704c22afa93ed13acb4e"],
+  ]) assert.equal(sha256(normalizedSource(file).split(start)[1]), expected);
+  // Snapshot of the dedicated issuance patch after review against 72a1574.
   assert.equal(
     sourceDigest([
       "src/lib/excelsior",
@@ -495,7 +503,7 @@ test("30 motores operacionais e callbacks permanecem idênticos à base", () => 
       "src/routes/api/public/billing-sync-callback.ts",
       "src/routes/api/public/policy-sync-callback.ts",
     ]),
-    "e9d5668a5a118c4234cf051f8ddce023032e65391ba3791fc31fc5e83af85697",
+    "6d0673fe1b3f6928412f83e0c433540e186879bf5d6fef3a000760c2f15a7598",
   );
 });
 

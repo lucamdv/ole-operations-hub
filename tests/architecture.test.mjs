@@ -306,7 +306,8 @@ test("analytics preserva os painéis existentes e organiza as quatro áreas do c
 
   const aggregateSource = await read("src/lib/analytics.functions.ts");
   assert.match(aggregateSource, /derivePolicyStatus/);
-  assert.match(aggregateSource, /delinquencyAfterDays: data\.delinquencyDays/);
+  assert.match(aggregateSource, /policyStatusReader\(\s*emissions, billing, data\.delinquencyDays, referenceDate/);
+  assert.match(aggregateSource, /derivePolicyStatus\([\s\S]*?\{ delinquencyAfterDays, referenceAt:/);
   assert.match(aggregateSource, /derivePortfolioAnalytics/);
 });
 
@@ -439,11 +440,13 @@ test("pipeline v2 faz reconciliação única desde abril e depois volta ao delta
   assert.match(source, /previousFinishedAt/);
 });
 
-test("emissões consultam somente documentos ausentes na plataforma", async () => {
+test("emissões preservam a seleção incremental e recuperam apenas datas originais ausentes", async () => {
   const source = await read("src/lib/excelsior/motor-sync.server.ts");
-  assert.match(source, /endorsements\(numero_endosso\)/);
+  assert.match(source, /endorsements\(numero_endosso, data_emissao_original\)/);
   assert.match(source, /selectMissingEndorsementDocuments/);
   assert.doesNotMatch(source, /buildEndorsementDocumentNumbers\(/);
+  assert.match(source, /if \(missingOriginalDates\.has\(policyNumber\) && originalEmissionInstant\(policy\.data_emissao\)\)/);
+  assert.match(source, /originais_pendentes: \[\.\.\.recoveredDates\.values\(\)\]/);
 });
 
 test("sincronização ativa é recuperada após F5 e possui trava contra concorrência", async () => {

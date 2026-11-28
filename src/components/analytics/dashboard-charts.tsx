@@ -19,6 +19,7 @@ import { BeneficiaryRelationsPanel } from "@/components/analytics/beneficiary-re
 import { CollectionPositionPanel } from "@/components/analytics/collection-position-panel";
 import { ContractScopeFilter } from "@/components/analytics/contract-scope-filter";
 import { FinancialEvidencePanel } from "@/components/analytics/financial-evidence-panel";
+import { InsuredCohortsContent, InsuredLtvContent, InsuredRiskContent } from "@/components/analytics/insured-metrics-panels";
 import { PeriodFilter, type PanelPeriodControl } from "@/components/analytics/contextual-filters";
 import { PortfolioAgeContent, PortfolioProfessionsPanel, PortfolioStatusContent } from "@/components/analytics/portfolio-profile-panels";
 import { PortfolioHistoryPanel } from "@/components/analytics/portfolio-history-panel";
@@ -113,7 +114,7 @@ const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "category
   },
   {
     id: "ageDistribution",
-    title: "Apólices por faixa etária",
+    title: "Segurados por faixa etária",
     description: "Distribuição dinâmica de idade dos segurados.",
     chartType: "Histograma",
     thumbnail: [21, 48, 76, 62, 29],
@@ -128,7 +129,7 @@ const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "category
   {
     id: "professions",
     title: "Distribuição de profissões",
-    description: "Ocupações reconhecidas por apólice na carteira atual.",
+    description: "Ocupações dos segurados distintos na carteira atual.",
     chartType: "Barras",
     thumbnail: [78, 65, 40, 33, 22],
   },
@@ -152,6 +153,27 @@ const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "category
     description: "Contratos em conformidade, atrasados e inadimplentes.",
     chartType: "Indicadores",
     thumbnail: [82, 48, 23],
+  },
+  {
+    id: "ltv",
+    title: "LTV dos segurados",
+    description: "Prêmio bruto acumulado efetivamente pago em USD.",
+    chartType: "Indicadores",
+    thumbnail: [26, 41, 61, 82],
+  },
+  {
+    id: "retention",
+    title: "Retenção, cancelamentos e churn",
+    description: "Risco atual por segurado e cobertura da série histórica.",
+    chartType: "Indicadores",
+    thumbnail: [72, 36, 14],
+  },
+  {
+    id: "cohorts",
+    title: "Coortes de aquisição",
+    description: "Segurados por mês do primeiro pagamento conciliado.",
+    chartType: "Barras",
+    thumbnail: [22, 42, 64, 45],
   },
   {
     id: "repasse",
@@ -183,11 +205,12 @@ const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "category
   },
 ] as const;
 
-export const ANALYTICS_CATALOG: readonly AnalyticsCatalogItem[] = CHART_METADATA.map((chart) => {
+export const ANALYTICS_CHART_DIRECTORY: readonly AnalyticsCatalogItem[] = CHART_METADATA.map((chart) => {
   const category = ANALYTICS_MODULES[chart.id].tab;
   const categoryLabel = ANALYTICS_TABS.find(({ id }) => id === category)!.label;
   return { ...chart, category, categoryLabel };
 });
+export const ANALYTICS_CATALOG = ANALYTICS_CHART_DIRECTORY.filter(({ id }) => id !== "financialHealth");
 
 export interface AnalyticsRangeBounds {
   from: string | null;
@@ -298,7 +321,7 @@ function DocumentaryCollectionChart({
   const { referenceDate, thresholdDays } = aggregates.financialHealth;
   const summary = summarizeDocumentaryCollection(position, bounds);
   const aging = id === "collectionAging";
-  const meta = ANALYTICS_CATALOG.find((item) => item.id === id)!;
+  const meta = ANALYTICS_CHART_DIRECTORY.find((item) => item.id === id)!;
   if (aggregates.financialEvidence?.collection) {
     return (
       <AnalyticsCard
@@ -507,11 +530,11 @@ export function PolicyAgeHistogram({
   if (aggregates.portfolioProfile) {
     return (
       <AnalyticsCard
-        title="Apólices por faixa etária"
+        title="Segurados por faixa etária"
         actions={<ContractScopeFilter {...scope} />}
         className="shadow-none"
       >
-        <PortfolioAgeContent profile={aggregates.portfolioProfile} states={scope.states} settingsKey={scope.settingsKey} />
+        <PortfolioAgeContent profile={aggregates.portfolioProfile} states={scope.states} settingsKey={scope.settingsKey} thresholdDays={aggregates.financialHealth.thresholdDays} />
       </AnalyticsCard>
     );
   }
@@ -1409,12 +1432,12 @@ function ProfessionsChart({
   return (
     <AnalyticsCard
       title="Distribuição de profissões"
-      subtitle="Uma ocupação por apólice no recorte da carteira atual."
+      subtitle="Uma ocupação por segurado no recorte da carteira atual."
       actions={actions}
       className="shadow-none"
     >
       {aggregates.portfolioProfile
-        ? <PortfolioProfessionsPanel profile={aggregates.portfolioProfile} states={scope.states} settingsKey={scope.settingsKey} bounds={bounds} />
+        ? <PortfolioProfessionsPanel profile={aggregates.portfolioProfile} states={scope.states} settingsKey={scope.settingsKey} bounds={bounds} thresholdDays={aggregates.financialHealth.thresholdDays} />
         : <EmptyChart text="Perfil profissional ainda indisponível." />}
     </AnalyticsCard>
   );
@@ -1698,6 +1721,23 @@ export function AnalyticsChartView({
       );
     case "financialHealth":
       return <FinancialHealthPanel aggregates={aggregates} />;
+    case "ltv": {
+      const payments = aggregates.financialEvidence?.insuredPayments;
+      return <AnalyticsCard title="LTV dos segurados" subtitle="Prêmio bruto acumulado efetivamente pago em USD.">
+        {payments ? <InsuredLtvContent ltv={payments.ltv} /> : <EmptyChart text="LTV indisponível." />}
+      </AnalyticsCard>;
+    }
+    case "retention":
+      return <AnalyticsCard title="Retenção, cancelamentos e churn" subtitle="Risco atual do vínculo por segurado.">
+        {aggregates.insuredRisk ? <InsuredRiskContent risk={aggregates.insuredRisk} /> : <EmptyChart text="Risco de vínculo indisponível." />}
+      </AnalyticsCard>;
+    case "cohorts": {
+      const payments = aggregates.financialEvidence?.insuredPayments;
+      return <AnalyticsCard title="Coortes de aquisição" subtitle="Primeiro pagamento conciliado no histórico disponível."
+        actions={periodControl && <PeriodFilter period={periodControl} />}>
+        {payments ? <InsuredCohortsContent acquisitions={payments.acquisitions} {...bounds} /> : <EmptyChart text="Coortes indisponíveis." />}
+      </AnalyticsCard>;
+    }
     case "collection":
     case "collectionAging":
       return <DocumentaryCollectionChart id={id} aggregates={aggregates} bounds={bounds} />;

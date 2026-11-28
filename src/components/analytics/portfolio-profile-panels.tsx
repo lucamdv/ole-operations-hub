@@ -14,6 +14,7 @@ import {
 } from "@/lib/analytics/portfolio-profile-summary";
 import { formatInt } from "@/lib/format";
 import { AnalyticsDataTable } from "./analytics-data-table";
+import { useAnalyticsInsuredProfile } from "@/hooks/use-analytics";
 
 interface ScopeProps {
   profile: PortfolioProfile;
@@ -26,6 +27,8 @@ const fieldClass =
 const captionClass = "text-xs leading-5 text-muted-foreground";
 const percent = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
 const years = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+const uncoveredPolicies = (count: number) =>
+  `${formatInt(count)} ${count === 1 ? "apólice" : "apólices"} sem identidade válida`;
 
 function usePanelPreference<T extends string>(
   key: string | undefined,
@@ -225,7 +228,9 @@ const AGE_RANGES = [
 ] as const;
 const AGE_UNITS = ["count", "share"] as const;
 
-export function PortfolioAgeContent({ profile, states, settingsKey }: ScopeProps) {
+export function PortfolioAgeContent({
+  profile, states, settingsKey, thresholdDays,
+}: ScopeProps & { thresholdDays: number }) {
   const [coverage, setCoverage] = useCoverage(profile, settingsKey);
   const [ageRange, setAgeRange] = usePanelPreference(
     settingsKey ? `${settingsKey}:ageRange` : undefined,
@@ -238,8 +243,16 @@ export function PortfolioAgeContent({ profile, states, settingsKey }: ScopeProps
     AGE_UNITS,
   );
   const captionId = useId();
+  const insured = useAnalyticsInsuredProfile(thresholdDays, profile.referenceDate, {
+    states, coverage: coverage || null, from: null, to: null,
+  });
+  const ageProfile = {
+    ...profile, ages: insured.data && states[0]
+      ? [{ ...insured.data.age, state: states[0], coverage: coverage || null }]
+      : [],
+  };
   const { total, known, missing, visible, mean, median, buckets } = summarizePortfolioAge(
-    profile,
+    ageProfile,
     states,
     coverage || null,
     AGE_RANGES.find(({ key }) => key === ageRange)?.range,
@@ -252,11 +265,11 @@ export function PortfolioAgeContent({ profile, states, settingsKey }: ScopeProps
     profile.coverages.find(({ id }) => id === coverage)?.label ?? "Todas as coberturas",
     AGE_RANGES.find(({ key }) => key === ageRange)?.label ?? "Todas as idades",
     "Posição em " + profile.referenceDate,
-    `${visible} na faixa · ${known} com idade de ${total} apólices`,
+    `${visible} na faixa · ${known} com idade de ${total} segurados com identidade válida`,
   ];
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-analytics-pending={insured.data ? undefined : true}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap gap-3">
           <CoverageField profile={profile} value={coverage} onChange={setCoverage} />
@@ -302,20 +315,23 @@ export function PortfolioAgeContent({ profile, states, settingsKey }: ScopeProps
           com idade válida
         </p>
         {missing > 0 && <p className={captionClass}>{formatInt(missing)} sem data válida</p>}
+        {!!insured.data?.policiesWithoutIdentity && (
+          <p className={captionClass}>{uncoveredPolicies(insured.data.policiesWithoutIdentity)}</p>
+        )}
         {ageRange !== "all" && (
           <p className={captionClass}>{formatInt(visible)} na faixa selecionada</p>
         )}
-        <AnalyticsDataTable
+        {insured.data && <AnalyticsDataTable
           table={{
-            title: "Idade por apólice",
+            title: "Idade por segurado",
             scope,
-            columns: ["Faixa etária", percentage ? "Participação (%)" : "Apólices"],
+            columns: ["Faixa etária", percentage ? "Participação (%)" : "Segurados"],
             rows: buckets.map(({ label, count, share }) => [
               label,
               percentage ? share * 100 : count,
             ]),
           }}
-        />
+        />}
         {mean !== null && (
           <p className="text-xs">
             Média <strong className="font-semibold tabular-nums">{years.format(mean)} anos</strong>
@@ -329,7 +345,9 @@ export function PortfolioAgeContent({ profile, states, settingsKey }: ScopeProps
         )}
       </div>
 
-      {buckets.length > 0 ? (
+      {insured.isPending || insured.isError ? (
+        <p className={captionClass} role="status">{insured.isError ? "Não foi possível carregar o perfil por segurado." : "Carregando perfil por segurado…"}</p>
+      ) : buckets.length > 0 ? (
         <figure aria-describedby={captionId}>
           <div className="h-48 w-full min-w-0 sm:h-60" aria-hidden="true">
             <ResponsiveContainer width="100%" height="100%">
@@ -366,13 +384,13 @@ export function PortfolioAgeContent({ profile, states, settingsKey }: ScopeProps
                     const data = item.payload as (typeof buckets)[number];
                     return [
                       `${formatInt(Number(data.count))} (${percent.format(data.share)})`,
-                      "Apólices",
+                      "Segurados",
                     ];
                   }}
                 />
                 <Bar
                   dataKey={unit}
-                  name="Apólices"
+                  name="Segurados"
                   fill="var(--info)"
                   maxBarSize={62}
                   radius={[3, 3, 0, 0]}
@@ -383,15 +401,15 @@ export function PortfolioAgeContent({ profile, states, settingsKey }: ScopeProps
           </div>
           <figcaption id={captionId} className={captionClass}>
             {percentage
-              ? "Participação sobre as apólices com idade válida no recorte."
-              : "Apólices por faixa de idade em anos completos."}
+              ? "Participação sobre os segurados com idade válida no recorte."
+              : "Segurados por faixa de idade em anos completos."}
           </figcaption>
           <table className="sr-only">
             <caption>Distribuição etária no recorte selecionado</caption>
             <thead>
               <tr>
                 <th scope="col">Faixa (anos)</th>
-                <th scope="col">Apólices</th>
+                <th scope="col">Segurados</th>
                 <th scope="col">Participação</th>
               </tr>
             </thead>
@@ -409,10 +427,10 @@ export function PortfolioAgeContent({ profile, states, settingsKey }: ScopeProps
       ) : (
         <EmptyScope noSelection={!states.length}>
           {total === 0
-            ? "Nenhuma apólice no recorte de cobertura e situação."
+            ? "Nenhum segurado com identidade válida neste recorte."
             : known === 0
               ? "Nenhuma idade válida no recorte."
-              : "Nenhuma apólice na faixa etária selecionada."}
+              : "Nenhum segurado na faixa etária selecionada."}
         </EmptyScope>
       )}
     </div>
@@ -426,7 +444,8 @@ export function PortfolioProfessionsPanel({
   states,
   settingsKey,
   bounds,
-}: ScopeProps & { bounds?: PortfolioProfileBounds }) {
+  thresholdDays,
+}: ScopeProps & { bounds?: PortfolioProfileBounds; thresholdDays: number }) {
   const [coverage, setCoverage] = useCoverage(profile, settingsKey);
   const [query, setQuery] = useState("");
   const [rank, setRank] = usePanelPreference(
@@ -434,7 +453,17 @@ export function PortfolioProfessionsPanel({
     "10",
     RANK_OPTIONS,
   );
-  const summary = summarizePortfolioProfessions(profile, states, coverage || null, bounds);
+  const insured = useAnalyticsInsuredProfile(thresholdDays, profile.referenceDate, {
+    states, coverage: coverage || null, from: bounds?.from ?? null, to: bounds?.to ?? null,
+  });
+  const scopedProfile = {
+    ...profile,
+    professions: insured.data && states[0]
+      ? [{ ...insured.data.profession, state: states[0], coverage: coverage || null, coverageStartMonth: null }]
+      : [],
+    professionLabels: insured.data?.professionLabels ?? {},
+  };
+  const summary = summarizePortfolioProfessions(scopedProfile, states, coverage || null);
   const limit = rank === "all" ? "all" : (Number(rank) as ProfessionLimit);
   const rows = selectProfessionRows(summary.rows, query, limit);
   const subtotal = rows.reduce((sum, { count }) => sum + count, 0);
@@ -446,7 +475,7 @@ export function PortfolioProfessionsPanel({
       : null;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-analytics-pending={insured.data ? undefined : true}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-end gap-3">
           <CoverageField profile={profile} value={coverage} onChange={setCoverage} />
@@ -485,7 +514,10 @@ export function PortfolioProfessionsPanel({
         className="flex flex-wrap gap-x-3 gap-y-1 border-b border-border/70 pb-2 text-xs"
         aria-live="polite"
       >
-        <strong className="font-semibold tabular-nums">{formatInt(summary.total)} apólices</strong>
+        <strong className="font-semibold tabular-nums">{formatInt(summary.total)} segurados</strong>
+        {!!insured.data?.policiesWithoutIdentity && (
+          <span className="text-muted-foreground">{uncoveredPolicies(insured.data.policiesWithoutIdentity)}</span>
+        )}
         <span className="text-muted-foreground">
           <PositionDate date={profile.referenceDate} />
         </span>
@@ -496,7 +528,7 @@ export function PortfolioProfessionsPanel({
         )}
       </div>
 
-      <AnalyticsDataTable
+      {insured.data && <AnalyticsDataTable
         table={{
           title: "Distribuição de profissões",
           scope: [
@@ -506,13 +538,15 @@ export function PortfolioProfessionsPanel({
             profile.coverages.find(({ id }) => id === coverage)?.label ?? "Todas as coberturas",
             `Início de vigência · ${bounds?.from ?? "sem início"} a ${bounds?.to ?? "sem fim"}`,
             query ? "Resultado da busca" : "Sem busca",
-            `Base de ${summary.total} apólices`,
+            `Base de ${summary.total} segurados`,
           ],
-          columns: ["Ocupação", "Apólices", "Participação (%)"],
+          columns: ["Ocupação", "Segurados", "Participação (%)"],
           rows: rows.map(({ label, count, share }) => [label, count, share * 100]),
         }}
-      />
-      {rows.length > 0 ? (
+      />}
+      {insured.isPending || insured.isError ? (
+        <p className={captionClass} role="status">{insured.isError ? "Não foi possível carregar as profissões." : "Carregando profissões…"}</p>
+      ) : rows.length > 0 ? (
         <>
           <ol className="space-y-2.5" aria-label="Ranking por ocupação">
             {rows.map(({ label, count, share }) => (
@@ -541,14 +575,14 @@ export function PortfolioProfessionsPanel({
           </ol>
           {subtotal < summary.total && (
             <p className={captionClass}>
-              {formatInt(subtotal)} de {formatInt(summary.total)} apólices nas categorias exibidas.
+              {formatInt(subtotal)} de {formatInt(summary.total)} segurados nas categorias exibidas.
             </p>
           )}
         </>
       ) : (
         <EmptyScope noSelection={!states.length}>
           {summary.total === 0
-            ? "Nenhuma apólice no recorte selecionado."
+            ? "Nenhum segurado com identidade válida neste recorte."
             : "Nenhuma profissão corresponde à busca."}
         </EmptyScope>
       )}
@@ -558,7 +592,7 @@ export function PortfolioProfessionsPanel({
           Como os dados são contados
         </summary>
         <p className="mt-1 leading-5">
-          O percentual usa todas as apólices elegíveis. A CBO fornece os rótulos conhecidos.
+          O percentual usa os segurados distintos identificados nas apólices elegíveis. A CBO fornece os rótulos conhecidos.
           Ocupações ausentes, sem correspondência inequívoca ou conflitantes entram em Não
           informado.
         </p>
@@ -568,9 +602,9 @@ export function PortfolioProfessionsPanel({
             {formatInt(summary.conflicting)} com ocupações conflitantes.
           </p>
         )}
-        {summary.excludedWithoutCoverageStartMonth > 0 && (
+        {!!insured.data?.policiesWithoutCoverageStartMonth && (
           <p className="mt-1 leading-5">
-            {formatInt(summary.excludedWithoutCoverageStartMonth)} sem início de vigência registrado
+            {formatInt(insured.data.policiesWithoutCoverageStartMonth)} apólices sem início de vigência registrado
             ficaram fora do recorte por período.
           </p>
         )}

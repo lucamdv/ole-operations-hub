@@ -419,4 +419,8 @@ export const PolicySyncCallbackSchema = z.object({
   total_apolices: z.coerce.number().optional(),
   total_endossos_novos: z.coerce.number().optional(),
   dados: z.array(z.record(z.string(), z.unknown())).optional().default([]),
+  originais_pendentes: z.array(z.object({
+    numero_apolice: z.string().regex(/^\d{24}000000$/),
+    data_emissao_original: z.array(z.string()).max(2),
+  })).default([]),
 });

@@ -6,7 +6,7 @@ import {
   deriveBeneficiaryRelationsByState,
   type BeneficiaryRelationsByState,
 } from "@/lib/analytics/beneficiary-relations";
-import { contractStateOf, type PortfolioState } from "@/lib/analytics/contract-scope";
+import { CONTRACT_STATES, contractStateOf, type PortfolioState } from "@/lib/analytics/contract-scope";
 import {
   deriveDocumentaryCollection,
   type DocumentaryCollection,
@@ -68,6 +68,7 @@ export interface AnalyticsAggregates {
   receiptCaptureAvailable?: boolean;
   repasseByMonth: RepasseBucket[];
   portfolioStatus: PortfolioStatusSummary;
+  insuredRisk?: { regular: number; late: number; preSuspension: number; policiesWithoutIdentity: number };
   portfolioProfile?: PortfolioProfile;
   portfolioPosition?: PortfolioPosition;
   geography?: GeographicAnalytics;
@@ -104,6 +105,13 @@ const AnalyticsInputSchema = z.object({
 });
 
 const CollectionPositionInputSchema = AnalyticsInputSchema.extend({
+  from: z.string().refine(isCivilDate).nullable(),
+  to: z.string().refine(isCivilDate).nullable(),
+}).refine(({ from, to }) => !from || !to || from <= to);
+
+const InsuredProfileInputSchema = AnalyticsInputSchema.extend({
+  states: z.array(z.enum(CONTRACT_STATES)).max(3),
+  coverage: z.string().max(140).nullable(),
   from: z.string().refine(isCivilDate).nullable(),
   to: z.string().refine(isCivilDate).nullable(),
 }).refine(({ from, to }) => !from || !to || from <= to);
@@ -186,16 +194,9 @@ export const getAnalyticsCollectionPosition = createServerFn({ method: "GET" })
     return result.financialEvidence?.collection ?? null;
   });
 
-export const loadAnalyticsAggregates = createServerOnlyFn(
-  async (
-    data: z.infer<typeof AnalyticsInputSchema>,
-    collectionBounds?: CollectionBounds,
-  ): Promise<AnalyticsAggregates> => {
+const readAnalyticsSources = createServerOnlyFn(async () => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { getOperationalContext } = await import("@/lib/environment/context.server");
-    const operationalContext = getOperationalContext();
-
-    const [policies, emissions, billing] = await Promise.all([
+    return Promise.all([
       readAllPages<PolicyRow>((from, to) =>
         supabaseAdmin
           .from("policies")
@@ -220,6 +221,66 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
           .range(from, to),
       ),
     ]);
+});
+
+function policyStatusReader(
+  emissions: readonly EndorsementRow[], billing: readonly BillingRow[],
+  delinquencyAfterDays: number, referenceDate: string,
+) {
+  const dedupedBilling = dedupeBillingRecords([...billing]);
+  const billingByPolicy = new Map<string, BillingRecord[]>();
+  for (const row of dedupedBilling) {
+    const rows = billingByPolicy.get(row.numero_apolice) ?? [];
+    rows.push(row);
+    billingByPolicy.set(row.numero_apolice, rows);
+  }
+  const signalsByPolicy = new Map<string, PolicyEndorsementSignal[]>();
+  for (const emission of emissions) {
+    const signals = signalsByPolicy.get(emission.numero_apolice) ?? [];
+    signals.push(policyEndorsementSignal(emission));
+    signalsByPolicy.set(emission.numero_apolice, signals);
+  }
+  return {
+    dedupedBilling,
+    billingByPolicy,
+    statusOf: (policy: string) => derivePolicyStatus(
+      billingByPolicy.get(policy) ?? [], signalsByPolicy.get(policy) ?? [],
+      { delinquencyAfterDays, referenceAt: `${referenceDate}T12:00:00Z` },
+    ).status,
+  };
+}
+
+export const getAnalyticsInsuredProfile = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: z.infer<typeof InsuredProfileInputSchema>) => InsuredProfileInputSchema.parse(value))
+  .handler(async ({ data }) => {
+    const { deriveScopedInsuredProfile } = await import("@/lib/analytics/portfolio-profile");
+    const referenceDate = currentFortalezaDate();
+    if (!data.states.length) return deriveScopedInsuredProfile([], referenceDate, data);
+    const [policies, emissions, billing] = await readAnalyticsSources();
+    const { statusOf } = policyStatusReader(emissions, billing, data.delinquencyDays, referenceDate);
+    return deriveScopedInsuredProfile(policies.map(policy => {
+      const translated = translateProposta(policy.proposta);
+      const insured = translated.partes.find(party => normalizedText(party.papel) === "SEGURADO");
+      return {
+        numeroApolice: policy.numero_apolice,
+        state: contractStateOf(statusOf(policy.numero_apolice)),
+        birthDate: insured?.dataNascimentoFundacao ?? null,
+        coverageStartMonth: pickMonth(translated.datas.inicioVigencia),
+        coverages: translated.itens.flatMap(item => item.coberturas.map(({ codigo, nome }) => ({ code: codigo, name: nome }))),
+        proposta: policy.proposta,
+      };
+    }), referenceDate, data);
+  });
+
+export const loadAnalyticsAggregates = createServerOnlyFn(
+  async (
+    data: z.infer<typeof AnalyticsInputSchema>,
+    collectionBounds?: CollectionBounds,
+  ): Promise<AnalyticsAggregates> => {
+    const { getOperationalContext } = await import("@/lib/environment/context.server");
+    const operationalContext = getOperationalContext();
+    const [policies, emissions, billing] = await readAnalyticsSources();
 
     const policyNumbers = policies.map((policy) => policy.numero_apolice);
     const startMonthByPolicy = new Map<string, string>();
@@ -409,32 +470,16 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
       bucket.total++;
       recordedMonths.set(month, bucket);
     }
-    const dedupedBilling = dedupeBillingRecords(billing);
-
-    const billingByPolicy = new Map<string, BillingRecord[]>();
-    for (const row of dedupedBilling) {
-      const rows = billingByPolicy.get(row.numero_apolice) ?? [];
-      rows.push(row);
-      billingByPolicy.set(row.numero_apolice, rows);
-    }
-
-    const endorsementSignalsByPolicy = new Map<string, PolicyEndorsementSignal[]>();
-    for (const emission of emissions) {
-      const signals = endorsementSignalsByPolicy.get(emission.numero_apolice) ?? [];
-      signals.push(policyEndorsementSignal(emission));
-      endorsementSignalsByPolicy.set(emission.numero_apolice, signals);
-    }
+    const { dedupedBilling, billingByPolicy, statusOf } = policyStatusReader(
+      emissions, billing, data.delinquencyDays, referenceDate,
+    );
 
     const policyStatuses = new Map<string, PolicyStatus>();
     const portfolioInput: PortfolioPolicyInput[] = policies.map((policy) => {
       const translated = translateProposta(policy.proposta);
       const insured = translated.partes.find((party) => normalizedText(party.papel) === "SEGURADO");
-      const status = derivePolicyStatus(
-        billingByPolicy.get(policy.numero_apolice) ?? [],
-        endorsementSignalsByPolicy.get(policy.numero_apolice) ?? [],
-        { delinquencyAfterDays: data.delinquencyDays, referenceAt: `${referenceDate}T12:00:00Z` },
-      );
-      policyStatuses.set(policy.numero_apolice, status.status);
+      const status = statusOf(policy.numero_apolice);
+      policyStatuses.set(policy.numero_apolice, status);
       const issuanceMonth =
         pickMonth(
           translated.datas.dataEmissao ??
@@ -447,7 +492,7 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
 
       return {
         numeroApolice: policy.numero_apolice,
-        state: contractStateOf(status.status),
+        state: contractStateOf(status),
         birthDate: insured?.dataNascimentoFundacao ?? null,
         issuanceMonth,
         coverages: translated.itens.flatMap((item) =>
@@ -488,12 +533,22 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
       coverageBuckets: portfolio.coveragePremiums.length,
     });
 
+    const [{ readInsuredCpf, approvedHistoricalInsured }, { summarizeInsuredRisk }] = await Promise.all([
+      import("@/lib/analytics/insured-identity.server"),
+      import("@/lib/analytics/insured-metrics.server"),
+    ]);
+    const insuredByPolicy = new Map<string, string>();
+    for (const policy of policies) {
+      const cpf = readInsuredCpf(policy.proposta);
+      if (cpf) insuredByPolicy.set(policy.numero_apolice, cpf);
+    }
     const financialEvidence = buildFinancialReadModel(policies, emissions, dedupedBilling, {
       asOf: referenceDate,
       thresholdDays: financialHealth.thresholdDays,
       policyStatuses,
       approvedPredecessors: readApprovedPredecessors(process.env, operationalContext),
       collectionBounds,
+      insuredByPolicy: approvedHistoricalInsured(insuredByPolicy, emissions),
     });
     const [{ derivePortfolioProfile }, { deriveGeographicAnalytics }, receiptStore] = await Promise.all([
       import("@/lib/analytics/portfolio-profile"),
@@ -551,6 +606,7 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
       receiptCaptureAvailable: captureAvailable,
       repasseByMonth,
       portfolioStatus: portfolio.status,
+      insuredRisk: summarizeInsuredRisk(policyStatuses, insuredByPolicy),
       portfolioPosition,
       portfolioProfile: derivePortfolioProfile(portfolioInput.map((policy, index) => ({
         ...policy,

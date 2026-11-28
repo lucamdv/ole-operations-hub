@@ -278,6 +278,19 @@ export function normalizeEmissionDocument(
   };
 }
 
+/** Retry metadata for an already stored original without replaying its proposal. */
+export function recoverOriginalEmissionObservation(value: unknown, policy: string, listed: unknown) {
+  if (!/^\d{24}000000$/.test(policy)) return null;
+  const detailDates = normalizeEmissionDocument(value, policy, policy).data_emissao_original as
+    | string[] | undefined;
+  const listedDates = originalEmissionObservations(listed);
+  if (!detailDates?.length || !listedDates.length) return null;
+  return {
+    numero_apolice: policy,
+    data_emissao_original: originalEmissionObservations(...detailDates, ...listedDates),
+  };
+}
+
 interface BillingState {
   document: string;
   paymentStatus: string;

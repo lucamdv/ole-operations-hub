@@ -18,12 +18,19 @@ function scopeFor(panel: HTMLElement, fallback?: string | null) {
   return scope.size ? Array.from(scope).join(" · ") : (fallback ?? null);
 }
 
+function assertReadyForCapture(panel: HTMLElement) {
+  if (panel.matches("[data-analytics-pending]") || panel.querySelector("[data-analytics-pending]")) {
+    throw new Error("Aguardando os dados do recorte para exportar.");
+  }
+}
+
 export async function exportChartsPdf(
   nodes: HTMLElement[],
   periodLabel?: string | null,
   scopes?: readonly (string | null)[],
 ) {
   if (nodes.length === 0) return;
+  nodes.forEach(assertReadyForCapture);
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4", compress: true });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
@@ -31,6 +38,7 @@ export async function exportChartsPdf(
 
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
+    assertReadyForCapture(node);
     const title = node.dataset.title ?? `Gráfico ${i + 1}`;
     const dataUrl = await toPng(node, {
       pixelRatio: 2,
@@ -103,6 +111,7 @@ export async function exportChartImage(
   format: "png" | "svg",
   scope?: string | null,
 ) {
+  assertReadyForCapture(panel);
   const captionScope = scopeFor(panel, scope);
   let caption: HTMLParagraphElement | undefined;
   if (captionScope) {

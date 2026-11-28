@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizeEmissionDocument } from "../src/lib/excelsior/motor-sync.core.ts";
+import * as motor from "../src/lib/excelsior/motor-sync.core.ts";
+const { normalizeEmissionDocument } = motor;
 import * as issuance from "../src/lib/excelsior/original-emission.ts";
 
 const policy = "123456789012345678901234000000";
@@ -39,6 +40,14 @@ test("legacy and direct callback observations are validated only for originals",
   assert.deepEqual(issuance.callbackOriginalEmissionDates("000000", {
     proposta: { datas: { assinatura: first } },
   }), []);
+});
+
+test("original date recovery requires both live observations and carries only key and dates", () => {
+  assert.deepEqual(motor.recoverOriginalEmissionObservation({ apolice: { data_emissao: equivalent, proposta: { itens: [] } } }, policy, first), {
+    numero_apolice: policy, data_emissao_original: [first],
+  });
+  assert.equal(motor.recoverOriginalEmissionObservation({ apolice: { proposta: {} } }, policy, first), null);
+  assert.equal(motor.recoverOriginalEmissionObservation({ endosso: { data_emissao: first } }, policy, first), null);
 });
 
 test("backfill accepts only an isolated loopback, and validates unique original keys", async () => {
