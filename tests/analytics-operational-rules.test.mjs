@@ -445,7 +445,7 @@ test("27 perda de elegibilidade preserva a expectativa inicial congelada", () =>
   assert.equal(r.updated.regularUsdCents, 0);
   assert.deepEqual(r.lostEligibilityIds, ["exposure"]);
 });
-test("28 agregado e detalhe reconciliam, com cobertura parcial nominal", () => {
+test("28 baixa isolada permanece no histórico mesmo sem sucessor documental", () => {
   const r = reconcileObligations(
     [paid("verified", { policyId: "other-policy" }), paid("unlinked", { disposition: "replaced" })],
     [],
@@ -455,8 +455,37 @@ test("28 agregado e detalhe reconciliam, com cobertura parcial nominal", () => {
     period.verifiedUsdCents,
     period.receipts.reduce((sum, p) => sum + p.usdCents, 0),
   );
-  assert.equal(period.status, "partial");
-  assert.equal(period.unresolvedDocumentaryCount, 1);
+  assert.equal(period.status, "complete");
+  assert.equal(period.verifiedUsdCents, 20000);
+  assert.equal(r.obligations.find(row => row.id === "unlinked").currentDocumentaryId, null);
+  assert.equal(r.obligations.find(row => row.id === "unlinked").terminated, true);
+});
+
+test("uma possível transferência não soma a baixa sem sucessor nem retira o crédito já elegível", () => {
+  const result = reconcileObligations([
+    paid("earlier", { disposition: "replaced", payment: { date: "2026-09-03", usdCents: 10000 } }),
+    paid("already-counted"),
+  ], []);
+  assert.deepEqual(result.obligations.filter(row => row.payment).map(row => row.id), ["already-counted"]);
+  assert.ok(result.issues.some(issue => issue.reason === "unlinked-replacement" && issue.affectsPayments !== false));
+});
+
+test("uma possível transferência permanece em revisão mesmo se o vencimento divergir", () => {
+  const result = reconcileObligations([
+    paid("earlier", { disposition: "replaced", dueDate: "2026-09-02" }),
+    paid("already-counted"),
+  ], []);
+  assert.deepEqual(result.obligations.filter(row => row.payment).map(row => row.id), ["already-counted"]);
+});
+
+test("provas de pagamentos distintos permitem preservar a competência sem inferir sucessor", () => {
+  const result = reconcileObligations([
+    paid("earlier", { disposition: "replaced", payment: { date: "2026-09-03", usdCents: 10000, identity: "receipt-1" } }),
+    paid("later", { payment: { date: "2026-10-03", usdCents: 10000, identity: "receipt-2" } }),
+  ], []);
+  assert.equal(receiptsInMonth(result, "2026-09").verifiedUsdCents, 10000);
+  assert.equal(receiptsInMonth(result, "2026-10").verifiedUsdCents, 10000);
+  assert.equal(result.obligations.find(row => row.id === "earlier").currentDocumentaryId, null);
 });
 test("29 Repasses Excelsior preserva o gráfico, as fontes, as regras e o pipeline", () => {
   const paths = [
@@ -524,7 +553,9 @@ test("possível sucessora aberta no mesmo recorte não vira cobrança de uma par
     [paid("original", { disposition: "replaced" }), open("current")],
     [],
   );
-  assert.equal(r.obligations.length, 0);
+  assert.deepEqual(r.obligations.map(({ id, terminated, currentDocumentaryId }) =>
+    [id, terminated, currentDocumentaryId]), [["original", true, null]]);
+  assert.equal(receiptsInMonth(r, "2026-10").verifiedUsdCents, 10000);
   assert.ok(r.issues.some((issue) => issue.reason === "ambiguous-payment"));
 });
 
@@ -586,8 +617,8 @@ test("pré-suspensão é risco de vínculo ativo e conflitos de risco ficam inde
 });
 test("origem, valor e vencimento coincidentes não inventam um elo", () => {
   const r = reconcileObligations([paid("a", { disposition: "replaced" }), paid("b")], []);
-  assert.equal(receiptsInMonth(r, "2026-10").status, "unavailable");
-  assert.equal(r.obligations.length, 0);
+  assert.equal(receiptsInMonth(r, "2026-10").status, "partial");
+  assert.deepEqual(r.obligations.flatMap(row => row.payment ? [row.documentaryIds] : []), [["b"]]);
 });
 test("ramificações, vínculos cíclicos e explícita reversão são pendências", () => {
   const rows = [open("a", { disposition: "replaced" }), open("b"), open("c")];

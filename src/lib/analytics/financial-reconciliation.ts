@@ -49,7 +49,7 @@ export interface Obligation {
   id: string;
   policyId: string;
   documentaryIds: string[];
-  currentDocumentaryId: string;
+  currentDocumentaryId: string | null;
   dueDate: string;
   amountUsdCents: number;
   terminated: boolean;
@@ -159,6 +159,18 @@ export function reconcileObligations(
   }
 
   const overlappingPaidRoots: Set<string>[] = [];
+  // Uma cadeia sem sucessor pode comprovar caixa sem apontar a obrigação vigente.
+  const unlinkedRoots = new Set([...chains].filter(([, chain]) =>
+    chain.at(-1)?.disposition === "replaced").map(([root]) => root.id));
+  const paymentsByAmount = new Map<string, DocumentaryInstallment[]>();
+  const paymentKey = (row: DocumentaryInstallment) => JSON.stringify([row.policyId, row.payment?.usdCents]);
+  for (const row of records) {
+    if (!row.payment) continue;
+    const key = paymentKey(row);
+    const matches = paymentsByAmount.get(key) ?? [];
+    matches.push(row);
+    paymentsByAmount.set(key, matches);
+  }
   for (const group of bySlot.values()) {
     const current = group.filter((row) => row.disposition === "current");
     if (
@@ -171,20 +183,21 @@ export function reconcileObligations(
       (row) => row.disposition === "replaced" && row.payment && !next.has(row.id),
     );
     if (unlinkedPaid) {
-      for (const row of current) {
+      for (const row of current.filter((candidate) => !candidate.payment)) {
         if (!flags.has(row.id)) flags.set(row.id, "ambiguous-payment");
       }
     }
     const paymentEvidence = group.filter((row) => row.payment);
-    const paidChains = new Set(paymentEvidence.map((row) => rootsByRecord.get(row.id) ?? row.id));
+    const paidChains = new Set(
+      paymentEvidence.map((row) => rootsByRecord.get(row.id) ?? row.id).filter((id) => !unlinkedRoots.has(id)),
+    );
     if (paidChains.size > 1) overlappingPaidRoots.push(paidChains);
   }
 
   for (const [root, chain] of chains) {
     const terminal = chain.at(-1)!;
     const documentaryIds = chain.map((record) => record.id);
-    let reason = documentaryIds.map((id) => flags.get(id)).find((flag) => flag !== undefined);
-    if (terminal.disposition === "replaced") reason ??= "unlinked-replacement";
+    const reason = documentaryIds.map((id) => flags.get(id)).find((flag) => flag !== undefined);
     let payment: ReconciledPayment | null = null;
     let paymentReason: IssueReason | undefined = chain.some((record) => record.hasReversal)
       ? "reversal-evidence"
@@ -192,6 +205,9 @@ export function reconcileObligations(
     for (const evidence of chain) {
       const observed = evidence.payment;
       const identity = observed?.identity?.trim();
+      if (observed && observed.usdCents !== evidence.amountUsdCents) {
+        paymentReason ??= "payment-conflict";
+      }
       if (payment) {
         const sameIdentity = identity !== undefined && payment.identity === identity;
         const identityConflict = identity && payment.identity && !sameIdentity;
@@ -219,6 +235,21 @@ export function reconcileObligations(
       issues.push({ documentaryIds, reason });
       continue;
     }
+    const unlinked = unlinkedRoots.has(root.id);
+    if (unlinked) {
+      const source = payment ? byId.get(payment.evidenceId) : undefined;
+      // O vencimento pode mudar entre versões. A coincidência de valor só abre revisão.
+      const potentialTransfer = source && paymentsByAmount.get(paymentKey(source))?.some((other) =>
+        rootsByRecord.get(other.id) !== root.id &&
+        (!payment?.identity || !other.payment?.identity || payment.identity === other.payment.identity.trim()),
+      );
+      const verified = !!payment && !paymentReason && !potentialTransfer;
+      issues.push({
+        documentaryIds, reason: paymentReason ?? "unlinked-replacement",
+        ...(verified ? { affectsOpen: false, affectsPayments: false } as const : {}),
+      });
+      if (!verified) continue;
+    }
     if (paymentReason) {
       issues.push({
         documentaryIds,
@@ -231,10 +262,10 @@ export function reconcileObligations(
       id: root.id,
       policyId: root.policyId,
       documentaryIds,
-      currentDocumentaryId: terminal.id,
+      currentDocumentaryId: unlinked ? null : terminal.id,
       dueDate: terminal.dueDate,
       amountUsdCents: terminal.amountUsdCents,
-      terminated: terminal.disposition === "terminated",
+      terminated: unlinked || terminal.disposition === "terminated",
       payment: paymentReason ? null : payment,
       paymentStatus: paymentReason ? "indeterminate" : payment ? "settled" : "open",
     });

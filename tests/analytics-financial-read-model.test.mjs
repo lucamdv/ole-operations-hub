@@ -59,6 +59,15 @@ const options = {
 };
 const policies = [{ numero_apolice: policy, proposta: principal() }];
 
+test("o C sem sucessor comprovado preserva baixa histórica isolada e não cria saldo", () => {
+  const result = buildFinancialReadModel(policies, [cancellation("000001", "000000")], [
+    billing("000000", "Total", "2026-10-30T18:30:00Z"),
+  ], options);
+  assert.deepEqual(result.receipts.days, [{ date: "2026-10-30", usdCents: 10000, payments: 1 }]);
+  assert.equal(result.receipts.paymentIssues, 0);
+  assert.equal(result.aging.recoverableUsdCents, 0);
+});
+
 test("congela a expectativa integral e projeta fechamento apenas da população comparável", () => {
   const { compareReceiptForecastMonths, prepareInitialReceiptForecast } = forecastStore;
   assert.equal(typeof prepareInitialReceiptForecast, "function");

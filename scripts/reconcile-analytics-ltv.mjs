@@ -98,6 +98,7 @@ export function auditCandidateLtv(input) {
     undatedLtv: amounts(), datedLtv: amounts(),
   };
   const consumed = new Set();
+  const counted = new Set();
   const knownIssues = new Map(reconciliation.issues.filter(issue => issue.affectsPayments !== false)
     .flatMap(issue => issue.documentaryIds.map(id => [id, issue.reason])));
   const provenTransfers = amounts();
@@ -108,6 +109,7 @@ export function auditCandidateLtv(input) {
     if (!payment) continue;
     const original = observed.get(payment.evidenceId);
     assert.equal(original?.cents, payment.usdCents);
+    counted.add(payment.evidenceId);
     const supporting = documentaryIds.filter(id => observed.has(id));
     if (supporting.length > 1) add(provenTransfers, payment.usdCents);
     for (const id of supporting) {
@@ -131,8 +133,19 @@ export function auditCandidateLtv(input) {
   for (const [id, row] of observed) {
     if (consumed.has(id)) continue;
     add(bridge.indeterminate, row.cents);
+    const possibleSuccessorsAlreadyCounted = [...counted].flatMap(key => {
+      const candidate = observed.get(key);
+      return candidate.numero_apolice === row.numero_apolice &&
+        candidate.numero_endosso > row.numero_endosso &&
+        candidate.numero_parcela === row.numero_parcela &&
+        candidate.data_vencimento === row.data_vencimento &&
+        candidate.cents === row.cents
+        ? [{ document: candidate.numero_endosso, settlementAt: candidate.data_quitacao }]
+        : [];
+    });
     indeterminateRecords.push({ row: Number(id), policy: row.numero_apolice, document: row.numero_endosso,
-      installment: row.numero_parcela, usdCents: row.cents, reason: knownIssues.get(id) ?? "not-reconciled" });
+      installment: row.numero_parcela, usdCents: row.cents, reason: knownIssues.get(id) ?? "not-reconciled",
+      settlementAt: row.data_quitacao, possibleSuccessorsAlreadyCounted });
   }
   assert.equal(Object.values(bridge).reduce((sum, item) => sum + item.count, 0), observed.size);
   assert.equal(Object.values(bridge).reduce((sum, item) => sum + item.usdCents, 0), gross);
@@ -141,7 +154,8 @@ export function auditCandidateLtv(input) {
   const approvedCase = input.g31 ? reconciliation.obligations.filter(obligation => obligation.policyId === String(input.g31))
     .map(obligation => ({
       chain: obligation.documentaryIds.map(id => billing[Number(id) - 1].numero_endosso),
-      currentDocument: billing[Number(obligation.currentDocumentaryId) - 1].numero_endosso,
+      currentDocument: obligation.currentDocumentaryId === null
+        ? null : billing[Number(obligation.currentDocumentaryId) - 1].numero_endosso,
       paymentStatus: obligation.paymentStatus,
     })) : [];
   if (input.g31) {

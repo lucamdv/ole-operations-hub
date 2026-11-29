@@ -202,7 +202,9 @@ export function buildFinancialReadModel(
   const links: VerifiedReplacement[] = [];
   const replaces = new Set<string>();
   const missingPredecessor = new Set<string>();
-  const disputed = new Set(lineage.unresolved.keys());
+  const unlinked = new Set([...lineage.unresolved].filter(([id, reason]) =>
+    reason === "missing-replacement" && cancelled.has(id)).map(([id]) => id));
+  const disputed = new Set([...lineage.unresolved.keys()].filter((id) => !unlinked.has(id)));
   for (const { predecessorId, successorId } of lineage.edges) {
     const before = byDocument.get(predecessorId);
     const after = byDocument.get(successorId);
@@ -276,7 +278,7 @@ export function buildFinancialReadModel(
       policyId: row.numero_apolice,
       documentId: id,
       installmentNumber: installment,
-      disposition: replaces.has(id) ? "replaced" : closed ? "terminated" : "current",
+      disposition: replaces.has(id) || unlinked.has(id) ? "replaced" : closed ? "terminated" : "current",
       dueDate: row.data_vencimento,
       amountUsdCents: expected,
       hasReversal: reversal || undefined,
