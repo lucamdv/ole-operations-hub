@@ -42,7 +42,8 @@ export function ContextualFilters({
   const trigger = (
     <button
       type="button"
-      className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-left text-xs outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={`${label}. ${summary}`}
+      className="analytics-glass inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 py-1.5 text-left text-xs outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span className="min-w-0">
         <span className="block font-medium">{label}</span>
@@ -57,7 +58,7 @@ export function ContextualFilters({
         <SheetTrigger asChild>{trigger}</SheetTrigger>
         <SheetContent
           side="bottom"
-          className="left-3 right-3 bottom-2 max-h-[85dvh] overflow-y-auto rounded-2xl border border-border px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] motion-reduce:animate-none!"
+          className="analytics-glass left-3 right-3 bottom-2 max-h-[85dvh] overflow-y-auto rounded-2xl border border-border px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] motion-reduce:animate-none!"
         >
           <SheetTitle className="pr-8 text-base">{label}</SheetTitle>
           <SheetDescription className="mb-3 text-xs">{description}</SheetDescription>
@@ -82,7 +83,7 @@ export function ContextualFilters({
         collisionPadding={12}
         sideOffset={6}
         aria-label={label}
-        className="w-72 max-w-[calc(100vw-1.5rem)] space-y-4 motion-reduce:animate-none!"
+        className="analytics-glass w-72 max-w-[calc(100vw-1.5rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto space-y-4 rounded-2xl motion-reduce:animate-none!"
       >
         {children}
       </PopoverContent>

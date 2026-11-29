@@ -94,8 +94,8 @@ export function AnalyticsPanelTools({
             <Ellipsis aria-hidden="true" className="size-5" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-40">
-          <DropdownMenuItem onSelect={showTable}>Ver dados do recorte</DropdownMenuItem>
+        <DropdownMenuContent align="end" className="analytics-glass min-w-40 rounded-xl">
+          <DropdownMenuItem onSelect={showTable}>Ver detalhes</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void download("png")}>Exportar PNG</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void download("svg")}>Exportar SVG</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void download("xlsx")}>Exportar Excel</DropdownMenuItem>

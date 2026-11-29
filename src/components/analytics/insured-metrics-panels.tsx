@@ -50,7 +50,7 @@ export function InsuredLtvContent({ ltv }: Pick<Payments, "ltv">) {
         <p className={hint}>Cobertura parcial · {count(ltv.unattributedPaymentCount, "pagamento", "pagamentos")} sem identidade e {count(ltv.paymentIssues, "pendência", "pendências")} de conciliação.</p>
       )}
       {ltv.unallocatedPaymentCount > 0 && (
-        <p className={hint}>{count(ltv.unallocatedPaymentCount, "pagamento", "pagamentos")} sem competência comprovada no histórico de cobrança.</p>
+        <p className={hint}>{count(ltv.unallocatedPaymentCount, "pagamento", "pagamentos")} sem mês confirmado no histórico de cobrança.</p>
       )}
       <div className="flex flex-wrap items-center gap-1" aria-label="Perspectiva do LTV">
         {([{ value: "bands", label: "Faixas de LTV" }, { value: "monthly", label: "Evolução mensal" }] as const).map(item => (
@@ -75,7 +75,7 @@ export function InsuredLtvContent({ ltv }: Pick<Payments, "ltv">) {
         </ul>
       ) : latest ? (
         <div className="space-y-2.5">
-          <p className={hint}>Somente pagamentos com competência comprovada. Meses sem valores verificados ficam fora da série.</p>
+          <p className={hint}>A série exibe pagamentos com mês confirmado.</p>
           <div className="flex flex-wrap items-center gap-2">
             <label className="text-xs font-medium" htmlFor={evolutionControl}>Exibir</label>
             <select id={evolutionControl} value={accumulated ? "accumulated" : "monthly"} onChange={event => setAccumulated(event.target.value === "accumulated")}
@@ -100,14 +100,14 @@ export function InsuredLtvContent({ ltv }: Pick<Payments, "ltv">) {
               <label className="block text-xs font-medium" htmlFor={monthControl}>Comparar recebimentos de {asMonth(latest.month)} com</label>
               <select id={monthControl} value={compareWith?.month ?? ""} onChange={event => setComparisonMonth(event.target.value)}
                 className="min-h-9 max-w-full rounded-md border border-border bg-background px-2 text-xs focus-visible:ring-2 focus-visible:ring-ring">
-                <option value="">Escolha uma competência</option>
+                <option value="">Escolha um mês de referência</option>
                 {ltv.monthly.filter(row => row.month !== latest.month).map(row => <option key={row.month} value={row.month}>{asMonth(row.month)}</option>)}
               </select>
               {compareWith && <p className={hint} aria-live="polite">{preciseUsd(latest.usdCents / 100)} contra {preciseUsd(compareWith.usdCents / 100)}. Diferença de {preciseUsd((latest.usdCents - compareWith.usdCents) / 100)}.</p>}
             </div>
           )}
         </div>
-      ) : <p className={hint}>Não há pagamentos com competência comprovada.</p>}
+      ) : <p className={hint}>Nenhum pagamento tem mês confirmado neste recorte.</p>}
       <AnalyticsDataTable table={{
         title: "LTV em USD", scope: ["Prêmio bruto pago acumulado", "Histórico disponível"],
         columns: ["Indicador", "Valor"],
@@ -117,9 +117,9 @@ export function InsuredLtvContent({ ltv }: Pick<Payments, "ltv">) {
         <AnalyticsDataTable table={{ title: "Faixas de LTV", scope: ["Acumulado em USD"], columns: ["Faixa", "Segurados", "Total USD"], rows: bands.map(band => [band.label, band.insuredCount, band.usdCents / 100]) }} />
       ) : (
         <AnalyticsDataTable table={{
-          title: "LTV por competência",
+          title: "LTV por mês de referência",
           scope: ["Somente competências comprovadas", ...(compareWith && latest ? [`${asMonth(latest.month)} comparado com ${asMonth(compareWith.month)}`] : [])],
-          columns: ["Competência", "Prêmio bruto pago USD", "Acumulado USD", "Pagamentos"],
+          columns: ["Mês de referência", "Prêmio bruto pago USD", "Acumulado USD", "Pagamentos"],
           rows: ltv.monthly.map(row => [asMonth(row.month), row.usdCents / 100, row.accumulatedUsdCents / 100, row.paymentCount]),
         }} />
       )}
@@ -199,7 +199,11 @@ export function InsuredCohortsContent({
           </table>
         </div>
       ) : <p className={hint}>Nenhum primeiro pagamento conciliado no período.</p>}
-      <p className={hint}>Aquisições pelo primeiro pagamento observado. M0 é o mês da aquisição. Traço indica permanência sem evidência. Células em branco indicam meses futuros.</p>
+      <p className={hint}>Traços representam meses sem informação de permanência. Células em branco representam meses futuros.</p>
+      <details className={hint}>
+        <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:ring-2 focus-visible:ring-ring">Como é calculado</summary>
+        <p>M0 é o mês de entrada, identificado pelo primeiro pagamento observado. A recuperação mantém o mês de entrada original.</p>
+      </details>
       {acquisitions.undatedInsuredCount > 0 && <p className={hint}>A série exclui {count(acquisitions.undatedInsuredCount, "segurado", "segurados")} com pagamento sem data atribuível.</p>}
       <AnalyticsDataTable table={{
         title: "Aquisição e permanência por coorte", scope: [from ?? "Início da série", to ?? "Fim da série", "Primeiro pagamento observado"],

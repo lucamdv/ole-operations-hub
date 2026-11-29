@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Maximize, RefreshCw, X } from "lucide-react"
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 import { CompareChartsDialog } from "@/components/analytics/compare-dialog";
+import { AnalyticsOverview } from "@/components/analytics/analytics-overview";
 import {
   AnalyticsLayoutControl,
   AnalyticsPresentationControl,
@@ -30,11 +31,11 @@ import {
   type AnalyticsPeriods,
 } from "@/lib/analytics/period-preferences";
 import type { AnalyticsAggregates } from "@/lib/analytics.functions";
-import { analyticsDataSignals } from "@/lib/analytics/data-signals";
 import { useAnalyticsLayout } from "@/hooks/use-analytics-layout";
 import { formatInt, formatUSD } from "@/lib/format";
 import type { RecurrenceKpi } from "@/lib/kpis/derive";
 import { cn } from "@/lib/utils";
+import "./analytics-workspace.css";
 
 const periodLabels = {
   issuance: "Período de emissão",
@@ -92,7 +93,35 @@ export function AnalyticsDashboard({
   );
   const referenceDate = aggregates.financialHealth.referenceDate;
   const shownDate = referenceDate ? referenceDate.split("-").reverse().join("/") : null;
-  const signals = analyticsDataSignals(aggregates.financialEvidence);
+  const monthCash = aggregates.receiptComparison?.find(({ month }) => month === referenceDate.slice(0, 7));
+  const sections = {
+    financial: {
+      title: "Recebimentos e cobrança",
+      description: "Acompanhe o caixa e encontre os pagamentos que pedem atenção.",
+      figures: [
+        ["Recebido no mês", monthCash?.realized ? formatUSD(monthCash.realized.usdCents / 100) : "—"],
+        ["Em atraso", formatInt(aggregates.financialHealth.lateContracts)],
+        ["Inadimplentes", formatInt(aggregates.financialHealth.delinquentContracts)],
+      ],
+    },
+    portfolio: {
+      title: "Saúde e perfil da carteira",
+      description: "Entenda a composição das apólices e acompanhe a evolução da base.",
+      figures: [
+        ["Apólices ativas", formatInt(aggregates.portfolioStatus.activePolicies)],
+        ["Suspensas", formatInt(aggregates.portfolioStatus.suspendedPolicies)],
+        ["Canceladas", formatInt(aggregates.portfolioStatus.cancelledPolicies)],
+      ],
+    },
+    operational: {
+      title: "Qualidade da operação",
+      description: "Acompanhe auditorias, emissões e correções.",
+      figures: [
+        ["Auditorias no mês", recurrence ? formatInt(recurrence.runs) : "—"],
+        ["Erros recorrentes", recurrence ? formatInt(recurrence.total) : "—"],
+      ],
+    },
+  };
 
   useEffect(() => {
     if (!expanded) return;
@@ -199,21 +228,20 @@ export function AnalyticsDashboard({
   }
 
   return (
-    <div ref={workspace} className="mx-auto w-full max-w-[1320px] space-y-5">
+    <div ref={workspace} className="analytics-workspace mx-auto w-full max-w-[1320px]">
       <header
-        className={cn("flex flex-wrap items-end justify-between gap-3", expanded && "hidden")}
+        className={cn("analytics-masthead flex flex-wrap items-end justify-between gap-4", expanded && "hidden")}
       >
         <div className="min-w-0">
-          <h1 className="page-title">Analytics</h1>
-          <p className="page-subtitle">Carteira, resultados financeiros e operação.</p>
+          <h1>Analytics</h1>
           {lastUpdatedAt ? (
             <p className="mt-1 text-xs text-muted-foreground">
-              Dados consultados em {timeFormat.format(lastUpdatedAt)}.
-              {refreshError && " A última tentativa de atualização falhou."}
+              Atualizado em {timeFormat.format(lastUpdatedAt)}.
+              {refreshError && " Falha na última atualização."}
             </p>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="analytics-commands flex flex-wrap items-center gap-1.5">
           {refreshing && (
             <span
               role="status"
@@ -250,10 +278,10 @@ export function AnalyticsDashboard({
         onValueChange={(value) => setTab(value as AnalyticsTab)}
         className="min-w-0"
       >
-        <div className={cn("flex flex-wrap items-end justify-between gap-3", expanded && "hidden")}>
+        <div className={cn("analytics-navigation flex flex-wrap items-center justify-between gap-2", expanded && "hidden")}>
           <TabsList
             aria-label="Áreas de Analytics"
-            className="grid h-auto w-full grid-cols-2 gap-1 sm:w-auto sm:grid-cols-4"
+            className="analytics-tabs grid h-auto w-full grid-cols-2 gap-1 sm:w-auto sm:grid-cols-4"
           >
             {ANALYTICS_TABS.map(({ id, label }) => (
               <TabsTrigger key={id} value={id} className="min-h-11 px-3 text-xs sm:text-sm">
@@ -266,7 +294,7 @@ export function AnalyticsDashboard({
               period={{
                 value: periods.global,
                 label: "Período geral",
-                description: "Vale para os painéis com janela de datas que usam o período geral.",
+                description: "Aplica-se aos painéis que seguem o período geral.",
                 own: false,
                 onChange: (global) => setPeriods({ ...periods, global }),
               }}
@@ -274,72 +302,30 @@ export function AnalyticsDashboard({
           )}
         </div>
 
-        <TabsContent value="overview" className="mt-4">
-          <section className="panel p-4 sm:p-5">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="font-semibold">Carteira ativa</h2>
-              {shownDate && <p className="text-xs text-muted-foreground">Posição em {shownDate}</p>}
-            </div>
-            <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
-              {[
-                { label: "Apólices ativas", value: aggregates.portfolioStatus.activePolicies },
-                { label: "Em conformidade", value: aggregates.financialHealth.compliantContracts },
-                { label: "Em atraso", value: aggregates.financialHealth.lateContracts },
-                { label: "Inadimplentes", value: aggregates.financialHealth.delinquentContracts },
-              ].map(({ label, value }) => (
-                <div key={label} className="border-t border-border pt-3">
-                  <dt className="text-xs text-muted-foreground">{label}</dt>
-                  <dd className="mt-1 text-2xl font-semibold tabular-nums">{formatInt(value)}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-          {signals.length > 0 && (
-            <section
-              aria-labelledby="analytics-signals"
-              className="mt-4 rounded-2xl border border-border px-4 py-3 sm:px-5"
-            >
-              <h2 id="analytics-signals" className="text-sm font-semibold">
-                Pontos para acompanhar
-              </h2>
-              <ul className="mt-2 divide-y divide-border text-sm">
-                {signals.map((signal) => (
-                  <li
-                    key={signal.kind}
-                    className="flex flex-wrap items-baseline justify-between gap-x-4 py-2"
-                  >
-                    {signal.kind === "balance" ? (
-                      <span>
-                        {formatUSD(signal.usdCents / 100)} em saldo vencido recuperável em USD.
-                        {signal.coverage === "partial" && " Cobertura parcial."}
-                      </span>
-                    ) : (
-                      <span>
-                        Conciliação do caixa com {formatInt(signal.unallocated)} sem competência
-                        comprovada e {formatInt(signal.paymentIssues)} pendências em revisão.
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setTab("financial")}
-                      className="min-h-11 text-xs font-medium text-primary underline-offset-4 hover:underline"
-                    >
-                      Abrir Financeiro
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+        <TabsContent value="overview" className="analytics-tab-body">
+          <AnalyticsOverview aggregates={aggregates} onNavigate={setTab} />
         </TabsContent>
 
-        {ANALYTICS_TABS.filter(({ id }) => id !== "overview").map(({ id: area }) => (
+        {ANALYTICS_TABS.map(({ id: area }) => area === "overview" ? null : (
           <TabsContent
             key={area}
             value={area}
-            className="mt-4 rounded-3xl border border-border bg-surface-2/25 p-3 sm:p-5"
+            className="analytics-tab-body"
           >
-            <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-2">
+            {!expanded && (
+              <section className="analytics-area-lead" aria-label={sections[area].title}>
+                <div>
+                  <h2>{sections[area].title}</h2>
+                  <p>{sections[area].description}</p>
+                </div>
+                <dl>
+                  {sections[area].figures.map(([label, amount]) => (
+                    <div key={label}><dt>{label}</dt><dd>{amount}</dd></div>
+                  ))}
+                </dl>
+              </section>
+            )}
+            <div className="analytics-panel-grid">
               {visibleIds.length === 0 && tab === area && (
                 <p className="rounded-lg p-4 text-sm text-muted-foreground">
                   Os painéis desta área estão ocultos. Use Personalizar para exibi-los.
@@ -363,7 +349,6 @@ export function AnalyticsDashboard({
                       onKeyDown={current ? keepFocus : undefined}
                       className={cn(
                         "min-w-0",
-                        definition.width === "full" && "xl:col-span-2",
                         externalPeriod && "grid grid-rows-[auto_1fr]",
                         expanded && !current && "hidden",
                         current &&
@@ -371,7 +356,7 @@ export function AnalyticsDashboard({
                       )}
                     >
                       {current && (
-                        <div className="sticky top-0 z-10 -mx-1 mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background px-1 py-2">
+                        <div className="analytics-expansion-tools sticky top-0 z-10 -mx-1 mb-2 flex flex-wrap items-center justify-between gap-2 px-1 py-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <Button ref={closeButton} variant="outline" onClick={closeView}>
                               <X aria-hidden="true" className="size-4" /> Fechar
@@ -427,7 +412,7 @@ export function AnalyticsDashboard({
                           </div>
                         )
                       ) : (
-                        <div className="mb-1 flex flex-wrap items-center justify-end gap-1">
+                        <div className="analytics-chart-tools mb-1 flex flex-wrap items-center justify-end gap-1">
                           {externalPeriod && <PeriodFilter period={externalPeriod} />}
                           <AnalyticsPanelTools
                             title={title}

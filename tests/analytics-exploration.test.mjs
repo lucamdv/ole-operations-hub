@@ -6,9 +6,11 @@ import { analyticsDataSignals } from "../src/lib/analytics/data-signals.ts";
 
 test("layout recupera preferências antigas e inclui módulos recém-disponíveis uma única vez", () => {
   const result = normalizeAnalyticsLayout({ order: ["beneficiaries", "unknown", "beneficiaries"], hidden: ["ageDistribution", "ageDistribution", "other"] });
-  assert.deepEqual(result.order, ["beneficiaries", ...ANALYTICS_CHART_IDS.filter((id) => id !== "beneficiaries")]);
+  assert.deepEqual(result.order, ["beneficiaries", ...normalizeAnalyticsLayout(null).order.filter((id) => id !== "beneficiaries")]);
   assert.deepEqual(result.hidden, ["ageDistribution"]);
-  assert.deepEqual(normalizeAnalyticsLayout(null).order, ANALYTICS_CHART_IDS);
+  const defaults = normalizeAnalyticsLayout(null).order;
+  assert.deepEqual([...defaults].sort(), [...ANALYTICS_CHART_IDS].sort());
+  assert.deepEqual(defaults.slice(0, 3), ["cashForecast", "repasse", "collection"]);
 });
 
 test("reordenação mantém as demais áreas e conserva escolhas de visibilidade", () => {

@@ -341,11 +341,12 @@ export function ReceiptComparisonPanel({
       )}
       <details className="text-xs leading-5 text-muted-foreground">
         <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:ring-2 focus-visible:ring-ring">
-          Abrangência da comparação
+          Como a comparação é feita
         </summary>
         <p>
-          O fechamento projetado soma as quitações e o saldo elegível da população congelada. A
-          curva usa a data de quitação comprovada e o vencimento das parcelas ainda esperadas.
+          A projeção soma os pagamentos recebidos e as parcelas que ainda podem ser cobradas
+          entre as previstas no início do mês. O gráfico usa a data confirmada do pagamento e o
+          vencimento das parcelas em aberto.
         </p>
         {cohort && (
           <ul className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
@@ -361,7 +362,7 @@ export function ReceiptComparisonPanel({
               </li>
             )}
             {!!cohort.movedUsdCents && (
-              <li>Previsto com mudança de competência · {money(cohort.movedUsdCents)}</li>
+              <li>Parcelas previstas transferidas para outro mês · {money(cohort.movedUsdCents)}</li>
             )}
             {!!cohort.otherReceiptsUsdCents && (
               <li>Demais recebimentos fora da previsão · {money(cohort.otherReceiptsUsdCents)}</li>

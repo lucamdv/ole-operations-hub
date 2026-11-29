@@ -6,6 +6,11 @@ export interface AnalyticsLayout {
 }
 
 const known = new Set<string>(ANALYTICS_CHART_IDS);
+const recommendedOrder = [
+  "cashForecast", "repasse", "collection", "delinquencyHistory", "collectionAging", "coveragePremium", "ltv",
+  "portfolioHistory", "portfolioStatus", "retention", "geography", "cohorts", "ageDistribution", "professions", "beneficiaries",
+  "inconsistencyRate", "recurrence", "issuances", "corrections",
+] as const satisfies readonly AnalyticsChartId[];
 
 function knownIds(value: unknown): AnalyticsChartId[] {
   if (!Array.isArray(value)) return [];
@@ -18,7 +23,7 @@ export function normalizeAnalyticsLayout(value: unknown): AnalyticsLayout {
   const stored = value && typeof value === "object" ? (value as Partial<AnalyticsLayout>) : {};
   const preferred = knownIds(stored.order);
   return {
-    order: [...preferred, ...ANALYTICS_CHART_IDS.filter((id) => !preferred.includes(id))],
+    order: [...preferred, ...recommendedOrder.filter((id) => !preferred.includes(id))],
     hidden: knownIds(stored.hidden),
   };
 }
