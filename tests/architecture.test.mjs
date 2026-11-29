@@ -305,9 +305,10 @@ test("analytics preserva os painéis existentes e organiza as quatro áreas do c
   assert.doesNotMatch(profileSettings, /Visualização de gráficos/);
 
   const aggregateSource = await read("src/lib/analytics.functions.ts");
-  assert.match(aggregateSource, /derivePolicyStatus/);
+  const statusReader = await read("src/lib/analytics/policy-status-reader.ts");
+  assert.match(aggregateSource, /import \{ policyStatusReader \}/);
   assert.match(aggregateSource, /policyStatusReader\(\s*emissions, billing, data\.delinquencyDays, referenceDate/);
-  assert.match(aggregateSource, /derivePolicyStatus\([\s\S]*?\{ delinquencyAfterDays, referenceAt:/);
+  assert.match(statusReader, /derivePolicyStatus\([\s\S]*?\{ delinquencyAfterDays, referenceAt:/);
   assert.match(aggregateSource, /derivePortfolioAnalytics/);
 });
 

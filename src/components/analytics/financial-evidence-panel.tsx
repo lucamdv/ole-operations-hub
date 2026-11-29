@@ -1,8 +1,9 @@
 import { withinRange } from "@/lib/analytics/date-filter";
 import type { FinancialReadModel } from "@/lib/analytics/financial-read-model";
-import { formatInt, formatUSD } from "@/lib/format";
+import { formatInt } from "@/lib/format";
+import { analyticsUsd } from "./analytics-format";
 
-const money = (cents: number) => formatUSD(cents / 100, { maximumFractionDigits: 2 });
+const money = (cents: number) => analyticsUsd(cents / 100);
 const dayLabel = (date: string) => date.split("-").reverse().join("/");
 const monthLabel = (month: string) =>
   new Intl.DateTimeFormat("pt-BR", {

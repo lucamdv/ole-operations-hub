@@ -32,9 +32,10 @@ import {
 } from "@/lib/analytics/period-preferences";
 import type { AnalyticsAggregates } from "@/lib/analytics.functions";
 import { useAnalyticsLayout } from "@/hooks/use-analytics-layout";
-import { formatInt, formatUSD } from "@/lib/format";
+import { formatInt } from "@/lib/format";
 import type { RecurrenceKpi } from "@/lib/kpis/derive";
 import { cn } from "@/lib/utils";
+import { analyticsUsd } from "./analytics-format";
 import "./analytics-workspace.css";
 
 const periodLabels = {
@@ -99,7 +100,7 @@ export function AnalyticsDashboard({
       title: "Recebimentos e cobrança",
       description: "Acompanhe o caixa e encontre os pagamentos que pedem atenção.",
       figures: [
-        ["Recebido no mês", monthCash?.realized ? formatUSD(monthCash.realized.usdCents / 100) : "—"],
+        ["Recebido no mês", monthCash?.realized ? analyticsUsd(monthCash.realized.usdCents / 100) : "—"],
         ["Em atraso", formatInt(aggregates.financialHealth.lateContracts)],
         ["Inadimplentes", formatInt(aggregates.financialHealth.delinquentContracts)],
       ],
@@ -230,35 +231,20 @@ export function AnalyticsDashboard({
   return (
     <div ref={workspace} className="analytics-workspace mx-auto w-full max-w-[1320px]">
       <header
-        className={cn("analytics-masthead flex flex-wrap items-end justify-between gap-4", expanded && "hidden")}
+        className={cn("analytics-masthead", expanded && "hidden")}
       >
-        <div className="min-w-0">
-          <h1>Analytics</h1>
-          {lastUpdatedAt ? (
-            <p className="mt-1 text-xs text-muted-foreground">
-              Atualizado em {timeFormat.format(lastUpdatedAt)}.
-              {refreshError && " Falha na última atualização."}
-            </p>
-          ) : null}
-        </div>
-        <div className="analytics-commands flex flex-wrap items-center gap-1.5">
-          {refreshing && (
-            <span
-              role="status"
-              className="inline-flex items-center gap-1 text-xs text-muted-foreground"
-            >
-              <RefreshCw aria-hidden="true" className="size-3 motion-safe:animate-spin" />{" "}
-              Atualizando
-            </span>
-          )}
+        <h1>Analytics</h1>
+        <div className="analytics-commands analytics-glass flex items-center">
           {onRefresh && (
             <Button
-              variant="outline"
-              className="min-h-11"
+              variant="ghost"
+              className="analytics-command min-h-11"
+              title="Atualizar dados"
               disabled={refreshing}
               onClick={onRefresh}
             >
-              <RefreshCw aria-hidden="true" className="size-4" /> Atualizar dados
+              <RefreshCw aria-hidden="true" className={cn("size-4", refreshing && "motion-safe:animate-spin")} />
+              <span className="analytics-command-label">Atualizar dados</span>
             </Button>
           )}
           <AnalyticsLayoutControl layout={layout} onChange={setLayout} />
@@ -271,6 +257,12 @@ export function AnalyticsDashboard({
           )}
           <CompareChartsDialog />
         </div>
+        {refreshing || lastUpdatedAt || refreshError ? (
+          <p className="analytics-update-status" role="status">
+            {refreshing ? "Atualizando dados…" : lastUpdatedAt ? `Atualizado em ${timeFormat.format(lastUpdatedAt)}.` : null}
+            {refreshError && !refreshing && " Falha na última atualização."}
+          </p>
+        ) : null}
       </header>
 
       <Tabs
@@ -278,18 +270,20 @@ export function AnalyticsDashboard({
         onValueChange={(value) => setTab(value as AnalyticsTab)}
         className="min-w-0"
       >
-        <div className={cn("analytics-navigation flex flex-wrap items-center justify-between gap-2", expanded && "hidden")}>
+        <div className={cn("analytics-navigation analytics-glass", expanded && "hidden")}>
           <TabsList
             aria-label="Áreas de Analytics"
-            className="analytics-tabs grid h-auto w-full grid-cols-2 gap-1 sm:w-auto sm:grid-cols-4"
+            className="analytics-tabs grid h-auto w-full grid-cols-4"
           >
             {ANALYTICS_TABS.map(({ id, label }) => (
-              <TabsTrigger key={id} value={id} className="min-h-11 px-3 text-xs sm:text-sm">
+              <TabsTrigger key={id} value={id} className="min-h-11">
                 {label}
               </TabsTrigger>
             ))}
           </TabsList>
-          {(tab === "financial" || tab === "operational") && (
+        </div>
+        {!expanded && (tab === "financial" || tab === "operational") && (
+          <div className="analytics-global-period">
             <PeriodFilter
               period={{
                 value: periods.global,
@@ -299,8 +293,8 @@ export function AnalyticsDashboard({
                 onChange: (global) => setPeriods({ ...periods, global }),
               }}
             />
-          )}
-        </div>
+          </div>
+        )}
 
         <TabsContent value="overview" className="analytics-tab-body">
           <AnalyticsOverview aggregates={aggregates} onNavigate={setTab} />
@@ -327,7 +321,7 @@ export function AnalyticsDashboard({
             )}
             <div className="analytics-panel-grid">
               {visibleIds.length === 0 && tab === area && (
-                <p className="rounded-lg p-4 text-sm text-muted-foreground">
+                <p className="analytics-empty analytics-panels-hidden">
                   Os painéis desta área estão ocultos. Use Personalizar para exibi-los.
                 </p>
               )}

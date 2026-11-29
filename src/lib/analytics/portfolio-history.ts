@@ -6,6 +6,13 @@ export interface PortfolioPosition {
   assessed_policies: number;
   delinquent_policies: number;
   threshold_days: number;
+  coverage_key?: string;
+}
+
+export interface PortfolioHistory {
+  available: boolean;
+  positions: PortfolioPosition[];
+  coverage?: { gaps: number; capturedDays: number; transitions: { covered: number; unresolved: number } };
 }
 
 export function positionDelinquencyRate(position: PortfolioPosition) {

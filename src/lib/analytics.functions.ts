@@ -37,10 +37,11 @@ import {
   type PortfolioPolicyInput,
   type PortfolioStatusSummary,
 } from "@/lib/analytics/dashboard-core";
-import { dedupeBillingRecords, type BillingRecord } from "@/lib/billing/status";
-import { policyEndorsementSignal, translateProposta } from "@/lib/excelsior/translate";
+import type { BillingRecord } from "@/lib/billing/status";
+import { translateProposta } from "@/lib/excelsior/translate";
 import { DEFAULT_KPI_TARGETS, fortalezaDateKey } from "@/lib/kpis/derive";
-import { derivePolicyStatus, policyDocumentSequence, type PolicyEndorsementSignal, type PolicyStatus } from "@/lib/policies/status";
+import { policyDocumentSequence, type PolicyStatus } from "@/lib/policies/status";
+import { policyStatusReader } from "@/lib/analytics/policy-status-reader";
 
 export interface IssuanceBucket {
   month: string;
@@ -222,33 +223,6 @@ const readAnalyticsSources = createServerOnlyFn(async () => {
       ),
     ]);
 });
-
-function policyStatusReader(
-  emissions: readonly EndorsementRow[], billing: readonly BillingRow[],
-  delinquencyAfterDays: number, referenceDate: string,
-) {
-  const dedupedBilling = dedupeBillingRecords([...billing]);
-  const billingByPolicy = new Map<string, BillingRecord[]>();
-  for (const row of dedupedBilling) {
-    const rows = billingByPolicy.get(row.numero_apolice) ?? [];
-    rows.push(row);
-    billingByPolicy.set(row.numero_apolice, rows);
-  }
-  const signalsByPolicy = new Map<string, PolicyEndorsementSignal[]>();
-  for (const emission of emissions) {
-    const signals = signalsByPolicy.get(emission.numero_apolice) ?? [];
-    signals.push(policyEndorsementSignal(emission));
-    signalsByPolicy.set(emission.numero_apolice, signals);
-  }
-  return {
-    dedupedBilling,
-    billingByPolicy,
-    statusOf: (policy: string) => derivePolicyStatus(
-      billingByPolicy.get(policy) ?? [], signalsByPolicy.get(policy) ?? [],
-      { delinquencyAfterDays, referenceAt: `${referenceDate}T12:00:00Z` },
-    ).status,
-  };
-}
 
 export const getAnalyticsInsuredProfile = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

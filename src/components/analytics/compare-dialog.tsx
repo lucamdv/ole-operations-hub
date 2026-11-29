@@ -50,9 +50,9 @@ export function CompareChartsDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" className="h-9 gap-2 bg-surface text-[12px]">
-          <GitCompareArrows className="h-3.5 w-3.5" />
-          Comparar gráficos
+        <Button variant="ghost" className="analytics-command min-h-11" title="Comparar gráficos">
+          <GitCompareArrows aria-hidden="true" className="size-4" />
+          <span className="analytics-command-label">Comparar gráficos</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[88vh] max-w-5xl overflow-hidden p-0">

@@ -100,7 +100,19 @@ type ReceiptForecastDatabase = {
       };
     };
     Views: Record<never, never>;
-    Functions: Record<never, never>;
+    Functions: {
+      analytics_claim_history: { Args: Record<never, never>; Returns: Json };
+      analytics_finish_history: {
+        Args: { p_run_id: string; p_lease: string; p_position: Json; p_events: Json;
+          p_forecast: Json; p_next_forecast: Json };
+        Returns: string;
+      };
+      analytics_fail_history: { Args: { p_run_id: string; p_lease: string }; Returns: boolean };
+      analytics_read_history: {
+        Args: { p_section: "positions" | "forecasts" | "events" | "gaps" | "all" };
+        Returns: Json;
+      };
+    };
   };
 };
 
@@ -118,6 +130,23 @@ export function portfolioPositionTable() {
   if (schema !== "homolog" || scope !== "homolog" || environment === "production") return null;
   const client = rawAdmin() as unknown as SupabaseClient<ReceiptForecastDatabase, "homolog">;
   return client.schema(schema).from("analytics_portfolio_positions");
+}
+
+/** Service-only RPCs for the isolated prospective capture pilot. */
+export function prospectiveHistoryAccess() {
+  const { schema, scope, environment } = getOperationalContext();
+  if (schema !== "homolog" || scope !== "homolog" || environment === "production" ||
+    process.env.VERCEL_ENV === "production") return null;
+  const client = (rawAdmin() as unknown as SupabaseClient<ReceiptForecastDatabase, "homolog">).schema(schema);
+  return {
+    claim: () => client.rpc("analytics_claim_history").abortSignal(AbortSignal.timeout(5_000)),
+    finish: (args: ReceiptForecastDatabase["homolog"]["Functions"]["analytics_finish_history"]["Args"]) =>
+      client.rpc("analytics_finish_history", args).abortSignal(AbortSignal.timeout(5_000)),
+    fail: (p_run_id: string, p_lease: string) => client.rpc("analytics_fail_history", { p_run_id, p_lease })
+      .abortSignal(AbortSignal.timeout(2_000)),
+    read: (section: ReceiptForecastDatabase["homolog"]["Functions"]["analytics_read_history"]["Args"]["p_section"]) =>
+      client.rpc("analytics_read_history", { p_section: section }).abortSignal(AbortSignal.timeout(4_000)),
+  };
 }
 
 /** Auditing real policies may read these four public sources, but never obtain a public writer. */

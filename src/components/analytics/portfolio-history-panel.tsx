@@ -11,12 +11,15 @@ import {
 } from "@/lib/analytics-portfolio-history.functions";
 import { withinRange } from "@/lib/analytics/date-filter";
 import { positionDelinquencyRate } from "@/lib/analytics/portfolio-history";
+import { formatInt } from "@/lib/format";
 import { fortalezaDateKey } from "@/lib/kpis/derive";
 import { AnalyticsDataTable } from "./analytics-data-table";
+import { portfolioPlotRows } from "./portfolio-history-plot";
 
 const percent = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
 const shortDate = (date: string) => date.slice(5).split("-").reverse().join("/");
 const dateLabel = (date: string) => date.split("-").reverse().join("/");
+const plottedDate = (timestamp: number) => new Date(timestamp).toISOString().slice(0, 10);
 
 export function PortfolioHistoryPanel({
   delinquency,
@@ -54,6 +57,9 @@ export function PortfolioHistoryPanel({
       .map((position) => ({ ...position, rate: positionDelinquencyRate(position) })) ?? [];
   const latest = rows.at(-1);
   const title = delinquency ? "Evolução da inadimplência" : "Evolução da carteira ativa";
+  const hasLegacy = rows.some(({ coverage_key }) => !coverage_key);
+  const hasCertified = rows.some(({ coverage_key }) => !!coverage_key);
+  const coverage = query.data?.coverage;
 
   return (
     <div className="space-y-3">
@@ -84,46 +90,70 @@ export function PortfolioHistoryPanel({
         <p className="text-sm text-muted-foreground">Nenhuma posição registrada no período.</p>
       ) : (
         <>
-          <p className="text-xs text-muted-foreground">
-            {dateLabel(latest.as_of)} ·{" "}
-            {delinquency
-              ? `${latest.delinquent_policies} inadimplentes identificadas · ${latest.assessed_policies}/${latest.active_policies} ativas com dados de cobrança · ${latest.threshold_days} dias de atraso`
-              : `${latest.active_policies} ativas · ${latest.suspended_policies} suspensas · ${latest.cancelled_policies} canceladas`}
+          <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+            <time className="font-medium text-foreground" dateTime={latest.as_of}>{dateLabel(latest.as_of)}</time>
+            <span>{delinquency
+              ? `${formatInt(latest.delinquent_policies)} inadimplentes identificadas · ${formatInt(latest.assessed_policies)} de ${formatInt(latest.active_policies)} ativas com dados de cobrança · ${latest.threshold_days} dias de atraso`
+              : `${formatInt(latest.active_policies)} ativas · ${formatInt(latest.suspended_policies)} suspensas · ${formatInt(latest.cancelled_policies)} canceladas`}</span>
           </p>
-          <div className="h-52 min-w-0">
+          <ul aria-label="Legenda" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            {hasCertified && <li className="flex items-center gap-2">
+              <span aria-hidden="true" className="block w-4 border-t-2 border-primary" />
+              Posições com cobertura identificada
+            </li>}
+            {hasLegacy && <li className="flex items-center gap-2">
+              <span aria-hidden="true" className="block size-2 rounded-full border border-muted-foreground" />
+              Capturas sem identificação de cobertura
+            </li>}
+          </ul>
+          <div className="h-44 min-w-0 sm:h-52">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={rows} margin={{ top: 12, left: 4, bottom: 0, right: 12 }}>
+              <LineChart data={portfolioPlotRows(rows, delinquency)} margin={{ top: 8, left: 0, bottom: 0, right: 9 }} accessibilityLayer>
                 <CartesianGrid stroke="var(--border)" vertical={false} />
                 <XAxis
-                  dataKey="as_of"
-                  tickFormatter={shortDate}
-                  minTickGap={28}
-                  tick={{ fontSize: 11 }}
+                  dataKey="timestamp"
+                  type="number"
+                  scale="time"
+                  domain={["dataMin", "dataMax"]}
+                  ticks={rows.map(({ as_of }) => Date.parse(as_of))}
+                  tickFormatter={(value: number) => shortDate(plottedDate(value))}
+                  minTickGap={20}
+                  padding={{ left: 8, right: 8 }}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                 />
                 <YAxis
-                  width={57}
+                  width={52}
                   allowDecimals={delinquency}
                   domain={delinquency ? [0, 1] : [0, "auto"]}
-                  tickFormatter={delinquency ? (value: number) => percent.format(value) : undefined}
-                  tick={{ fontSize: 11 }}
+                  tickFormatter={delinquency ? (value: number) => percent.format(value) : formatInt}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                 />
                 <Tooltip
-                  labelFormatter={(label) => (typeof label === "string" ? dateLabel(label) : label)}
-                  formatter={
-                    delinquency
-                      ? (value) => (typeof value === "number" ? percent.format(value) : "—")
-                      : undefined
-                  }
+                  labelFormatter={(label) => (typeof label === "number" ? dateLabel(plottedDate(label)) : "")}
+                  formatter={(value) => typeof value === "number" ? delinquency ? percent.format(value) : formatInt(value) : "—"}
+                  contentStyle={{ backgroundColor: "var(--surface)", borderColor: "var(--border)", borderRadius: 8 }}
                 />
-                <Line
-                  dataKey={delinquency ? "rate" : "active_policies"}
+                {hasCertified && <Line
+                  dataKey="certified"
                   name={delinquency ? "Inadimplência das ativas" : "Apólices ativas"}
                   stroke="var(--primary)"
                   strokeWidth={2}
-                  dot={{ r: 3 }}
+                  dot={{ r: 3, fill: "var(--primary)", stroke: "var(--surface)" }}
                   isAnimationActive={false}
                   connectNulls={false}
-                />
+                />}
+                {hasLegacy && <Line
+                  dataKey="legacy"
+                  name={delinquency ? "Inadimplência das ativas" : "Apólices ativas"}
+                  stroke="none"
+                  dot={{ r: 3, fill: "var(--surface)", stroke: "var(--muted-foreground)", strokeWidth: 1.6 }}
+                  activeDot={{ r: 4, fill: "var(--surface)", stroke: "var(--muted-foreground)" }}
+                  isAnimationActive={false}
+                />}
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -139,8 +169,9 @@ export function PortfolioHistoryPanel({
                     "Inadimplentes identificadas",
                     "Prazo (dias)",
                     "Inadimplência (%)",
+                    "Cobertura identificada",
                   ]
-                : ["Posição", "Ativas", "Suspensas", "Canceladas"],
+                : ["Posição", "Ativas", "Suspensas", "Canceladas", "Cobertura identificada"],
               rows: rows.map(
                 ({
                   as_of,
@@ -150,6 +181,7 @@ export function PortfolioHistoryPanel({
                   assessed_policies,
                   delinquent_policies,
                   threshold_days,
+                  coverage_key,
                   rate,
                 }) =>
                   delinquency
@@ -160,13 +192,18 @@ export function PortfolioHistoryPanel({
                         delinquent_policies,
                         threshold_days,
                         rate === null ? null : rate * 100,
+                        coverage_key ? "Sim" : "Sem identificação",
                       ]
-                    : [as_of, active_policies, suspended_policies, cancelled_policies],
+                    : [as_of, active_policies, suspended_policies, cancelled_policies, coverage_key ? "Sim" : "Sem identificação"],
               ),
             }}
           />
         </>
       )}
+      {coverage && <p className="text-xs text-muted-foreground">
+        Histórico da base: {formatInt(coverage.capturedDays)} dias registrados, {formatInt(coverage.gaps)} dias sem registro.
+        {coverage.transitions.unresolved > 0 && ` ${formatInt(coverage.transitions.unresolved)} transições com cobertura pendente.`}
+      </p>}
       <details className="border-t border-border pt-1 text-xs leading-5 text-muted-foreground">
         <summary className="min-h-11 cursor-pointer py-3 font-medium text-foreground">
           Metodologia
@@ -178,8 +215,8 @@ export function PortfolioHistoryPanel({
           </p>
         ) : (
           <p>
-            A série começa no primeiro registro. Cada ponto representa a carteira observada naquela
-            data.
+            Cada ponto representa a carteira observada naquela data. A linha conecta dias consecutivos
+            com a mesma cobertura identificada.
           </p>
         )}
       </details>

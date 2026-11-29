@@ -69,7 +69,7 @@ export function AnalyticsPanelTools({
   }
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="analytics-panel-actions analytics-glass flex items-center">
       {onExpand && (
         <Button
           type="button"
@@ -94,7 +94,7 @@ export function AnalyticsPanelTools({
             <Ellipsis aria-hidden="true" className="size-5" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="analytics-glass min-w-40 rounded-xl">
+        <DropdownMenuContent align="end" className="analytics-glass analytics-glass-popup min-w-40 rounded-xl">
           <DropdownMenuItem onSelect={showTable}>Ver detalhes</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void download("png")}>Exportar PNG</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void download("svg")}>Exportar SVG</DropdownMenuItem>

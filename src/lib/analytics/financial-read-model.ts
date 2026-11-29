@@ -62,10 +62,17 @@ interface ReceiptProjectionEvidence {
 }
 
 const privateForecastEvidence = new WeakMap<FinancialReadModel, ReceiptProjectionEvidence>();
+const privateClosingPopulation = new WeakMap<FinancialReadModel, {
+  key: string; dueDate: string; date: string; usdCents: number;
+}[]>();
 
 /** A identidade de obrigações fica vinculada à instância do servidor, fora dos agregados públicos. */
 export function receiptProjectionEvidence(evidence: FinancialReadModel) {
   return privateForecastEvidence.get(evidence);
+}
+
+export function receiptClosingPopulation(evidence: FinancialReadModel) {
+  return privateClosingPopulation.get(evidence);
 }
 
 const renewalKey = (policyId: string, start: string, cadence: string) =>
@@ -152,6 +159,7 @@ export function buildFinancialReadModel(
     approvedPredecessors?: ReadonlyMap<string, string>;
     collectionBounds?: CollectionBounds;
     insuredByPolicy?: ReadonlyMap<string, string>;
+    captureClosingPopulation?: boolean;
   },
 ) {
   const { asOf, thresholdDays, policyStatuses } = options;
@@ -516,6 +524,11 @@ export function buildFinancialReadModel(
 
   const byId = new Map(records.map((record) => [record.id, record]));
   const current = new Map(positions[0]!.forecast.items.map((item) => [item.id, item]));
+  const closing = new Map(options.captureClosingPopulation ?
+    positions[1]!.forecast.items.filter((row) => !row.recovery && row.kind !== "renewal" &&
+      (row.classification === "regular" || row.classification === "risk"))
+      .map((item) => [item.id, item]) : []);
+  const closingPopulation: NonNullable<ReturnType<typeof receiptClosingPopulation>> = [];
   const obligations: ForecastObligationEvidence[] = [];
   for (const obligation of reconciliation.obligations) {
     const { policyId, dueDate, payment, paymentStatus, terminated } = obligation;
@@ -538,6 +551,12 @@ export function buildFinancialReadModel(
       }
     }
     if (periods.size === 1) keys.push(...periods);
+    const closingCandidate = closing.get(obligation.id);
+    if (closingCandidate && keys[0]) {
+      closingPopulation.push({
+        key: keys[0], dueDate, date: closingCandidate.date, usdCents: closingCandidate.amountUsdCents,
+      });
+    }
     const candidate = current.get(obligation.id);
     const paidDocument = payment ? byId.get(payment.evidenceId) : undefined;
     const baseId = documentLineageId(policyId, "000000");
@@ -580,6 +599,7 @@ export function buildFinancialReadModel(
       [...policyStatuses].filter(([, status]) => canStillPay(status) === false).map(([id]) => id),
     ),
   });
+  if (options.captureClosingPopulation) privateClosingPopulation.set(result, closingPopulation);
   return result;
 }
 

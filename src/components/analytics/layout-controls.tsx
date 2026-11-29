@@ -36,8 +36,9 @@ export function AnalyticsLayoutControl({
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button variant="outline" className="min-h-11">
-          <Settings2 aria-hidden="true" className="size-4" /> Personalizar
+        <Button variant="ghost" className="analytics-command min-h-11" title="Personalizar">
+          <Settings2 aria-hidden="true" className="size-4" />
+          <span className="analytics-command-label">Personalizar</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] max-w-lg grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden p-4 sm:p-6">
@@ -151,8 +152,9 @@ export function AnalyticsPresentationControl({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline" className="min-h-11" disabled={ids.length === 0}>
-          <Presentation aria-hidden="true" className="size-4" /> Apresentar
+        <Button variant="ghost" className="analytics-command min-h-11" title="Apresentar" disabled={ids.length === 0}>
+          <Presentation aria-hidden="true" className="size-4" />
+          <span className="analytics-command-label">Apresentar</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] max-w-sm grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">

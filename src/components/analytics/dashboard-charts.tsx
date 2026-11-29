@@ -284,7 +284,7 @@ export function AnalyticsCard({
       data-title={title}
       className={cn("panel flex h-full min-w-0 flex-col overflow-hidden p-4 sm:p-5", className)}
     >
-      <div className="mb-4 flex min-h-12 shrink-0 flex-wrap items-start justify-between gap-3">
+      <div className="analytics-chart-heading mb-4 flex min-h-12 shrink-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-[13px] font-semibold leading-5">{title}</h2>
           {subtitle ? (
@@ -302,7 +302,7 @@ export function AnalyticsCard({
 
 function EmptyChart({ text }: { text: string }) {
   return (
-    <div className="flex min-h-[240px] flex-1 items-center justify-center px-4 text-center text-[12px] text-muted-foreground">
+    <div className="analytics-chart-empty flex min-h-[240px] flex-1 items-center justify-center px-4 text-center text-[12px] text-muted-foreground">
       {text}
     </div>
   );
@@ -1745,7 +1745,7 @@ export function AnalyticsChartView({
       return (
         <AnalyticsCard
           title="Previsão e recebimentos"
-          subtitle="Valores em USD."
+          subtitle="Acompanhe o fechamento projetado e o caixa confirmado, em USD."
           className="shadow-none"
           actions={aggregates.receiptCaptureAvailable &&
             !aggregates.receiptComparison?.some(({ month, initial }) =>
@@ -1755,9 +1755,12 @@ export function AnalyticsChartView({
           {aggregates.receiptComparison && aggregates.financialEvidence && (
             <ReceiptComparisonPanel rows={aggregates.receiptComparison} referenceDate={aggregates.financialEvidence.asOf} />
           )}
-          {aggregates.financialEvidence
-            ? <FinancialEvidencePanel data={aggregates.financialEvidence} bounds={bounds} />
-            : <EmptyChart text="Conciliação ainda indisponível." />}
+          {aggregates.financialEvidence ? (
+            <details className="analytics-forecast-details">
+              <summary>Recebimentos e previsão por vencimento</summary>
+              <FinancialEvidencePanel data={aggregates.financialEvidence} bounds={bounds} />
+            </details>
+          ) : <EmptyChart text="Conciliação ainda indisponível." />}
         </AnalyticsCard>
       );
     case "repasse":

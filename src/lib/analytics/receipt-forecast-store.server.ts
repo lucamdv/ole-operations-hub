@@ -1,4 +1,4 @@
-import { receiptForecastSnapshotTable } from "../../integrations/supabase/client.server.ts";
+import { prospectiveHistoryAccess, receiptForecastSnapshotTable } from "../../integrations/supabase/client.server.ts";
 import type { Json } from "../../integrations/supabase/types";
 import { isCivilDate } from "./date-filter.ts";
 import { receiptProjectionEvidence, type FinancialReadModel } from "./financial-read-model.ts";
@@ -11,6 +11,8 @@ interface ForecastValue {
   estimatedUsdCents: number;
   status: ForecastStatus;
   thresholdDays: number;
+  captureBasis?: "prior_close" | "opening" | "late";
+  capturedAt?: string;
 }
 
 interface InitialForecast extends ForecastValue {
@@ -75,6 +77,8 @@ type SnapshotRow = {
   estimated_usd_cents: number;
   status: ForecastStatus;
   population?: Json | null;
+  basis?: ForecastValue["captureBasis"];
+  captured_at?: string;
 };
 
 const snapshotColumns =
@@ -97,6 +101,7 @@ function fromSnapshot(row: SnapshotRow): InitialForecast {
     estimatedUsdCents: row.estimated_usd_cents,
     status: row.status,
     thresholdDays: row.threshold_days,
+    ...(row.basis && { captureBasis: row.basis, capturedAt: row.captured_at }),
     population,
   };
 }
@@ -122,26 +127,34 @@ function parsePopulation(raw: Json | undefined, month: string, usdCents: number)
   return total === usdCents ? members : null;
 }
 
-function publicForecast({ asOf, usdCents, estimatedUsdCents, status, thresholdDays }: ForecastValue) {
-  return { asOf, usdCents, estimatedUsdCents, status, thresholdDays };
+function publicForecast({ asOf, usdCents, estimatedUsdCents, status, thresholdDays, captureBasis, capturedAt }: ForecastValue) {
+  return { asOf, usdCents, estimatedUsdCents, status, thresholdDays, ...(captureBasis && { captureBasis, capturedAt }) };
 }
 
 export async function readInitialReceiptForecasts(): Promise<InitialForecast[]> {
   const table = receiptForecastSnapshotTable();
   if (!table) return [];
+  const history = prospectiveHistoryAccess()?.read("forecasts");
   const { data, error } = await table.select(populationColumns).order("month", { ascending: false });
+  let rows: SnapshotRow[] = data ?? [];
   if (error) {
     // Pilotos que aplicaram somente a primeira migração ainda podem ler a expectativa agregada.
     if (error.code === "42703" || error.code === "PGRST204") {
       const previous = await table.select(snapshotColumns).order("month", { ascending: false });
-      return previous.data?.map(fromSnapshot) ?? [];
-    }
-    if (error.code !== "PGRST205" && error.code !== "42P01") {
+      rows = previous.data ?? [];
+    } else if (error.code !== "PGRST205" && error.code !== "42P01") {
       console.error("[Analytics] Leitura da expectativa inicial indisponível", error.code);
     }
-    return [];
   }
-  return data.map(fromSnapshot);
+  const result = await history;
+  const pending = result?.data as unknown as { forecasts: SnapshotRow[] } | null;
+  const byMonth = new Map(rows.map((row) => [row.month, fromSnapshot(row)]));
+  for (const row of pending?.forecasts ?? []) {
+    const current = byMonth.get(row.month);
+    const snapshot = fromSnapshot(row);
+    if (snapshot.population && (!current || snapshot.asOf < current.asOf)) byMonth.set(row.month, snapshot);
+  }
+  return [...byMonth.values()].sort((a, b) => b.month.localeCompare(a.month));
 }
 
 type Projection = NonNullable<ReturnType<typeof receiptProjectionEvidence>>;

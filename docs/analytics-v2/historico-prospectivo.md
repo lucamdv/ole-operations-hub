@@ -1,6 +1,6 @@
 # Proposta de histórico prospectivo
 
-Proposta para aprovação. Situação da carteira e qualidade da informação se desenvolvem a partir da primeira observação certificada. O histórico anterior ao início da trilha permanece com cobertura desconhecida.
+Implementação piloto para homologação isolada. A trilha começa na primeira observação certificada. O histórico anterior permanece com cobertura desconhecida.
 
 ## Origem e cadência
 
@@ -27,7 +27,7 @@ A leitura estrutural dos endossos C encontrou somente famílias de datas adminis
 ## Posições e previsão inicial
 
 - Registrar a primeira execução certificada de cada dia civil em Fortaleza como posição da carteira. Gravar contagem de ativas, suspensas, canceladas e denominadores observados da inadimplência. A chave `as_of` e a inserção sem sobrescrita preservam a imutabilidade.
-- Registrar a primeira previsão certificada de cada mês, com data real da captura, centavos, população identificada por obrigação e revisão de origem. Se ocorrer após o primeiro dia, exibir essa data. As execuções seguintes atualizam a projeção revisada e o realizado.
+- Congelar a expectativa com a população comprovada no último dia civil do mês anterior quando as obrigações conciliam integralmente e o valor dispensa estimativas de renovação. Nas demais competências, a primeira captura certificada traz a data real e a indicação de abertura ou captura tardia. As execuções seguintes atualizam a projeção revisada e o realizado.
 - Se a cadência atual não produzir execução certificada no dia ou no mês, manter a lacuna e exibi-la no painel de qualidade. A ação administrativa serve para recuperação observada no dia atual. A atualização da interface continua sendo uma releitura e não é gatilho de escrita.
 
 ## Privacidade, volume e aceite
@@ -37,3 +37,18 @@ Armazenar apenas pseudônimos, chaves internas e evidências mínimas. Ler e gra
 Em um exemplo de 100 apólices, uma linha de base e 1% de mudanças por dia resultam em cerca de 465 linhas no primeiro ano. A estimativa de 0,5 a 1 KB por linha, incluindo índices, fica abaixo de 0,5 MB. Com duas mudanças por apólice por mês, são cerca de 2.500 linhas e até 2,5 MB. Somar 365 posições diárias e 12 previsões. A 500 obrigações por previsão e 150–300 bytes por membro, o conteúdo mensal acrescentaria aproximadamente 0,9–1,8 MB por ano. Medir `pg_total_relation_size` na homologação após um ensaio antes de dimensionar produção.
 
 A aprovação deve definir a fonte da data efetiva, a política de chaves e retenção e o critério de completude por métrica. O ensaio pré-produção deve exercitar concorrência entre as duas vias, retries, captura após indisponibilidade, meia-noite em Fortaleza, duplicatas, perda da última apólice e recuperação da coorte.
+
+## Operação do piloto
+
+- A migration `20261129164116_analytics_prospective_history.sql` opera no schema `homolog`. A fila e as três tabelas de evidências têm RLS e o acesso passa pelas funções específicas do servidor. A finalização operacional insere a tarefa em sua transação. Uma falha local na fila preserva a conclusão operacional e registra o código SQLSTATE para investigação.
+- O consumidor requer `ANALYTICS_HISTORY_ENABLED=1` e `ANALYTICS_HISTORY_HMAC_KEY` com pelo menos 32 bytes, exclusiva do ambiente e armazenada em segredo. A aplicação recusa a captura em runtime de produção. O caminho de leitura continua aceitando o histórico legado, cuja população permanece sem certificação de comparabilidade quando falta o identificador metodológico.
+- A captura só usa uma revisão terminal certificada. Um lease impede trabalho concorrente na mesma revisão e pode ser recuperado. A confirmação revalida a origem antes de gravar posição, trilha e previsão na mesma transação. Revisões substituídas, parciais ou com retries esgotados preservam seu motivo de lacuna.
+- A trilha registra a origem na revisão e usa a mesma classificação de situação e as mesmas regras financeiras do painel. Sem fonte efetiva corroborada, mantém a data efetiva vazia. O leitor retorna ao navegador posições agregadas e indicadores de cobertura.
+
+## Gate de publicação
+
+1. Revisar o Preview, a galeria e as evidências de permissões e concorrência. Validar a sessão admin no Preview com uma identidade autorizada.
+2. Formalizar fonte da data contratual efetiva, política de retenção e custódia da chave. Validar a trilha e a cobertura por coorte com dados autorizados. Lacunas continuam identificadas até haver fonte suficiente.
+3. Aprovar separadamente o desenho da migration produtiva, alterações de privilégios estritamente necessárias e estratégia de rollback. O piloto de `homolog` deve permanecer com sua configuração independente.
+4. Definir a janela, responsável de acompanhamento, baseline dos Repasses, limites de atraso da fila e critérios de suspensão. Medir latência, locks e armazenamento em uma sincronização representativa antes de habilitar captura em produção.
+5. Condicionar qualquer ativação ou aplicação produtiva à autorização do Product Owner. Prever interrupção do consumidor e desativação do gatilho como reversão inicial, preservando os fatos gravados para análise.
