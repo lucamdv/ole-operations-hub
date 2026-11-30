@@ -134,6 +134,7 @@ export function useRunPolicySync() {
         });
         qc.invalidateQueries({ queryKey: ["policies"] });
         qc.invalidateQueries({ queryKey: ["billing"] });
+        qc.invalidateQueries({ queryKey: ["analytics"] });
         stopPolling();
         return;
       }
@@ -144,6 +145,7 @@ export function useRunPolicySync() {
         });
         qc.invalidateQueries({ queryKey: ["policies"] });
         qc.invalidateQueries({ queryKey: ["billing"] });
+        qc.invalidateQueries({ queryKey: ["analytics"] });
         stopPolling();
         return;
       }

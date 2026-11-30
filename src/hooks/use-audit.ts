@@ -88,6 +88,8 @@ export function useRunAudit() {
   const refreshAudit = () => {
     qc.invalidateQueries({ queryKey: ["audit"] });
     qc.invalidateQueries({ queryKey: ["system-status"] });
+    qc.invalidateQueries({ queryKey: ["analytics"] });
+    qc.invalidateQueries({ queryKey: ["kpis", "operation"] });
   };
 
   const pollOnce = async (runId: string, startedAt: number, submittedMode: WebhookMode) => {

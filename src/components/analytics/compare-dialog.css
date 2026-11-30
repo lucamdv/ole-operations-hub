@@ -1,0 +1,265 @@
+.comparison-dialog-backdrop {
+  background: rgb(14 17 29 / .4);
+}
+
+.comparison-dialog {
+  --dialog-gutter: clamp(.75rem, 2vw, 1.5rem);
+  --dialog-edge: color-mix(in srgb, var(--foreground) 12%, transparent);
+  position: fixed;
+  z-index: 51;
+  inset-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  inset-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  margin: auto;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  inline-size: min(66rem, calc(100% - 2 * var(--dialog-gutter) - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  block-size: min(48rem, calc(100vh - 2 * var(--dialog-gutter)));
+  block-size: min(48rem, calc(100dvh - 2 * var(--dialog-gutter) - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  overflow: hidden;
+  border: 1px solid var(--dialog-edge);
+  border-radius: 1.2rem;
+  background: var(--background);
+  box-shadow: 0 12px 38px rgb(10 14 30 / .14);
+}
+
+.comparison-dialog-header,
+.comparison-dialog-footer {
+  padding: .85rem var(--dialog-gutter);
+  background: var(--surface);
+}
+
+.comparison-dialog-header {
+  display: grid;
+  gap: .7rem;
+  border-bottom: 1px solid var(--dialog-edge);
+}
+
+.comparison-dialog-heading,
+.comparison-dialog-footer,
+.comparison-dialog-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+}
+
+.comparison-dialog-heading h2 {
+  font-size: 1.08rem;
+  line-height: 1.25;
+}
+
+.comparison-dialog-heading p {
+  margin-top: .15rem;
+  font-size: .79rem;
+}
+
+.comparison-dialog-heading button {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  flex-shrink: 0;
+}
+
+.comparison-dialog-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+}
+
+.comparison-dialog-filters select,
+.comparison-dialog-search {
+  display: flex;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  align-items: center;
+  gap: .5rem;
+  border: 1px solid var(--dialog-edge);
+  border-radius: .65rem;
+  padding-inline: .7rem;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: .83rem;
+}
+
+.comparison-dialog-filters select {
+  display: block;
+  text-overflow: ellipsis;
+}
+
+.comparison-dialog-search svg { flex-shrink: 0; color: var(--muted-foreground); }
+.comparison-dialog-search input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  align-self: stretch;
+  color: inherit;
+  background: transparent;
+  outline: none;
+}
+.comparison-dialog-search input::placeholder { color: var(--muted-foreground); opacity: 1; }
+
+.comparison-dialog :is(button, a, select, [tabindex="0"]):focus-visible,
+.comparison-dialog-search:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.comparison-dialog-results:focus-visible { outline-offset: -2px; }
+
+.comparison-dialog-results {
+  min-block-size: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scroll-padding-block: .75rem;
+  padding: .85rem var(--dialog-gutter);
+}
+
+.comparison-dialog-catalogue {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: .65rem;
+}
+
+.comparison-dialog-card {
+  display: flex;
+  min-inline-size: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--dialog-edge);
+  border-radius: .9rem;
+  background: var(--surface);
+  color: var(--foreground);
+  text-align: start;
+  cursor: pointer;
+  transition: border-color 145ms ease, background-color 145ms ease;
+}
+
+.comparison-dialog-card:hover {
+  border-color: color-mix(in srgb, var(--foreground) 31%, transparent);
+}
+
+.comparison-dialog-card[aria-pressed="true"] { border-color: var(--primary); }
+.comparison-dialog-card-copy { display: grid; gap: .35rem; inline-size: 100%; padding: .75rem; }
+.comparison-dialog-card-title { align-items: flex-start; font-size: .87rem; font-weight: 650; line-height: 1.3; }
+.comparison-dialog-card-description { color: var(--muted-foreground); font-size: .75rem; line-height: 1.4; }
+.comparison-dialog-card-type { color: var(--muted-foreground); font-size: .72rem; }
+
+.comparison-dialog-card-check {
+  display: grid;
+  place-items: center;
+  flex: 0 0 1.2rem;
+  block-size: 1.2rem;
+  border: 1px solid var(--dialog-edge);
+  border-radius: 50%;
+  color: transparent;
+}
+
+.comparison-dialog-card[aria-pressed="true"] .comparison-dialog-card-check {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.comparison-dialog-selection,
+.comparison-dialog-saved {
+  margin-bottom: .85rem;
+  padding-bottom: .8rem;
+  border-bottom: 1px solid var(--dialog-edge);
+}
+
+.comparison-dialog :is(.comparison-dialog-selection, .comparison-dialog-saved) h3 {
+  margin-bottom: .35rem;
+  font-size: .77rem;
+  font-weight: 650;
+}
+
+.comparison-dialog :is(.comparison-dialog-selection, .comparison-dialog-saved) ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .38rem;
+}
+
+.comparison-dialog :is(.comparison-dialog-selection, .comparison-dialog-saved) li { min-inline-size: 0; }
+.comparison-dialog :is(.comparison-dialog-selection button, .comparison-dialog-saved a) {
+  display: inline-flex;
+  max-inline-size: 100%;
+  min-block-size: 36px;
+  align-items: center;
+  gap: .4rem;
+  padding: .3rem .6rem;
+  border: 1px solid var(--dialog-edge);
+  border-radius: .6rem;
+  background: var(--surface);
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.comparison-dialog-selection button:hover,
+.comparison-dialog-saved a:hover { background: var(--accent); }
+.comparison-dialog-saved a span { color: var(--muted-foreground); }
+.comparison-dialog-empty { padding: 1.5rem 0; text-align: center; color: var(--muted-foreground); font-size: .85rem; }
+
+.comparison-dialog-footer {
+  min-inline-size: 0;
+  border-top: 1px solid var(--dialog-edge);
+  color: var(--muted-foreground);
+  font-size: .8rem;
+}
+
+.comparison-dialog-footer > :last-child { flex-shrink: 0; }
+.comparison-dialog-selection-count {
+  min-block-size: 44px;
+  color: var(--foreground);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+@media (max-width: 40rem) {
+  .comparison-dialog {
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100vh;
+    block-size: 100dvh;
+    max-block-size: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .comparison-dialog-header {
+    padding-block-start: max(.6rem, env(safe-area-inset-top));
+  }
+  .comparison-dialog-footer {
+    padding-block-end: max(.65rem, env(safe-area-inset-bottom));
+  }
+  .comparison-dialog-header,
+  .comparison-dialog-footer,
+  .comparison-dialog-results {
+    padding-inline-start: max(var(--dialog-gutter), env(safe-area-inset-left));
+    padding-inline-end: max(var(--dialog-gutter), env(safe-area-inset-right));
+  }
+
+  .comparison-dialog-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .comparison-dialog-search { grid-column: 1 / -1; }
+  .comparison-dialog-search input { font-size: 1rem; }
+  .comparison-dialog-catalogue { grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr)); }
+  .comparison-dialog-selection button { min-block-size: 44px; }
+}
+
+@media (max-height: 32rem) {
+  .comparison-dialog-header,
+  .comparison-dialog-footer { padding-block-start: max(.4rem, env(safe-area-inset-top)); }
+  .comparison-dialog-header { gap: .35rem; padding-block-end: .5rem; }
+  .comparison-dialog-footer { padding-block-end: max(.4rem, env(safe-area-inset-bottom)); }
+  .comparison-dialog-heading p {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .comparison-dialog-card { transition: none; }
+}

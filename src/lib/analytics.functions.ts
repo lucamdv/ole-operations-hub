@@ -1,12 +1,30 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { deriveBeneficiaryCapital, type BeneficiaryCapitalByState } from "@/lib/analytics/beneficiary-capital";
+import {
+  deriveBeneficiaryRelationsByState,
+  type BeneficiaryRelationsByState,
+} from "@/lib/analytics/beneficiary-relations";
+import { CONTRACT_STATES, contractStateOf, type PortfolioState } from "@/lib/analytics/contract-scope";
+import {
+  deriveDocumentaryCollection,
+  type DocumentaryCollection,
+} from "@/lib/analytics/documentary-collection";
 import {
   buildRepasseSeries,
   type MonthlyRepasse,
   type MonthlyRepasseInput,
 } from "@/lib/analytics/repasse-rules";
 import { derivePaidActivePremiums } from "@/lib/analytics/paid-active";
+import { buildFinancialReadModel, type FinancialReadModel } from "@/lib/analytics/financial-read-model";
+import { readApprovedPredecessors } from "@/lib/analytics/approved-replacements";
+import type { GeographicAnalytics } from "@/lib/analytics/geography";
+import type { PortfolioPosition } from "@/lib/analytics/portfolio-history";
+import type { PortfolioProfile } from "@/lib/analytics/portfolio-profile-summary";
+import type { ReceiptForecastComparison } from "@/lib/analytics/receipt-forecast-store.server";
+import type { CollectionBounds } from "@/lib/analytics/collection-position";
+import { isCivilDate } from "@/lib/analytics/date-filter";
 import {
   classifyAEndorsements,
   deriveFinancialHealth,
@@ -17,12 +35,13 @@ import {
   type FinancialHealth,
   type PolicyAgePoint,
   type PortfolioPolicyInput,
-  type PortfolioState,
   type PortfolioStatusSummary,
 } from "@/lib/analytics/dashboard-core";
-import { dedupeBillingRecords, type BillingRecord } from "@/lib/billing/status";
-import { policyEndorsementSignal, translateProposta } from "@/lib/excelsior/translate";
-import { derivePolicyStatus, type PolicyEndorsementSignal } from "@/lib/policies/status";
+import type { BillingRecord } from "@/lib/billing/status";
+import { translateProposta } from "@/lib/excelsior/translate";
+import { DEFAULT_KPI_TARGETS, fortalezaDateKey } from "@/lib/kpis/derive";
+import { policyDocumentSequence, type PolicyStatus } from "@/lib/policies/status";
+import { policyStatusReader } from "@/lib/analytics/policy-status-reader";
 
 export interface IssuanceBucket {
   month: string;
@@ -30,7 +49,9 @@ export interface IssuanceBucket {
   apolices: number;
   endossoAFatura: number;
   endossoACorrecao: number;
+  endossoB?: number;
   endossoC: number;
+  endossoD?: number;
   total: number;
 }
 
@@ -38,12 +59,25 @@ export type RepasseBucket = MonthlyRepasse;
 
 export interface AnalyticsAggregates {
   issuancesByMonth: IssuanceBucket[];
-  correctionsByPolicy: CorrectionPolicyBucket[];
+  observedIssuances?: { months: IssuanceBucket[]; undated: number };
+  undatedCorrections?: number;
+  correctionsByPolicy: (Pick<CorrectionPolicyBucket, "correctionMonths"> & { state?: PortfolioState; undatedCorrections?: number })[];
   financialHealth: FinancialHealth;
+  documentaryCollection: DocumentaryCollection;
+  financialEvidence?: FinancialReadModel;
+  receiptComparison?: ReceiptForecastComparison[];
+  receiptCaptureAvailable?: boolean;
   repasseByMonth: RepasseBucket[];
   portfolioStatus: PortfolioStatusSummary;
+  insuredRisk?: { regular: number; late: number; preSuspension: number; policiesWithoutIdentity: number };
+  portfolioProfile?: PortfolioProfile;
+  portfolioPosition?: PortfolioPosition;
+  geography?: GeographicAnalytics;
   policyAges: PolicyAgePoint[];
+  beneficiaryRelationsByState: BeneficiaryRelationsByState;
+  beneficiaryCapitalByState?: BeneficiaryCapitalByState;
   coveragePremiums: CoveragePremiumPoint[];
+  coveragePremiumsByState: Record<PortfolioState, CoveragePremiumPoint[]>;
 }
 
 interface PolicyRow {
@@ -58,6 +92,7 @@ interface EndorsementRow {
   numero_endosso: string;
   proposta: unknown;
   created_at: string;
+  data_emissao_original: string | null;
 }
 
 interface BillingRow extends BillingRecord, BillingHealthRow {
@@ -69,6 +104,18 @@ interface BillingRow extends BillingRecord, BillingHealthRow {
 const AnalyticsInputSchema = z.object({
   delinquencyDays: z.number().int().min(1).max(365).default(10),
 });
+
+const CollectionPositionInputSchema = AnalyticsInputSchema.extend({
+  from: z.string().refine(isCivilDate).nullable(),
+  to: z.string().refine(isCivilDate).nullable(),
+}).refine(({ from, to }) => !from || !to || from <= to);
+
+const InsuredProfileInputSchema = AnalyticsInputSchema.extend({
+  states: z.array(z.enum(CONTRACT_STATES)).max(3),
+  coverage: z.string().max(140).nullable(),
+  from: z.string().refine(isCivilDate).nullable(),
+  to: z.string().refine(isCivilDate).nullable(),
+}).refine(({ from, to }) => !from || !to || from <= to);
 
 const PAGE_SIZE = 1_000;
 
@@ -134,19 +181,23 @@ function normalizedText(value: unknown) {
     .toUpperCase();
 }
 
-function portfolioState(status: ReturnType<typeof derivePolicyStatus>["status"]): PortfolioState {
-  if (status === "CANCELADA") return "CANCELADA";
-  if (status === "SUSPENSA") return "SUSPENSA";
-  return "ATIVA";
-}
-
 export const getAnalyticsAggregates = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((value: z.infer<typeof AnalyticsInputSchema>) => AnalyticsInputSchema.parse(value))
-  .handler(async ({ data }): Promise<AnalyticsAggregates> => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  .handler(({ data }) => loadAnalyticsAggregates(data));
 
-    const [policies, emissions, billing] = await Promise.all([
+export const getAnalyticsCollectionPosition = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: z.infer<typeof CollectionPositionInputSchema>) =>
+    CollectionPositionInputSchema.parse(value))
+  .handler(async ({ data: { delinquencyDays, from, to } }) => {
+    const result = await loadAnalyticsAggregates({ delinquencyDays }, { from, to });
+    return result.financialEvidence?.collection ?? null;
+  });
+
+const readAnalyticsSources = createServerOnlyFn(async () => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    return Promise.all([
       readAllPages<PolicyRow>((from, to) =>
         supabaseAdmin
           .from("policies")
@@ -157,7 +208,7 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
       readAllPages<EndorsementRow>((from, to) =>
         supabaseAdmin
           .from("endorsements")
-          .select("id, numero_apolice, numero_endosso, proposta, created_at")
+          .select("id, numero_apolice, numero_endosso, proposta, created_at, data_emissao_original")
           .order("id", { ascending: true })
           .range(from, to),
       ),
@@ -171,6 +222,39 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
           .range(from, to),
       ),
     ]);
+});
+
+export const getAnalyticsInsuredProfile = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .validator((value: z.infer<typeof InsuredProfileInputSchema>) => InsuredProfileInputSchema.parse(value))
+  .handler(async ({ data }) => {
+    const { deriveScopedInsuredProfile } = await import("@/lib/analytics/portfolio-profile");
+    const referenceDate = currentFortalezaDate();
+    if (!data.states.length) return deriveScopedInsuredProfile([], referenceDate, data);
+    const [policies, emissions, billing] = await readAnalyticsSources();
+    const { statusOf } = policyStatusReader(emissions, billing, data.delinquencyDays, referenceDate);
+    return deriveScopedInsuredProfile(policies.map(policy => {
+      const translated = translateProposta(policy.proposta);
+      const insured = translated.partes.find(party => normalizedText(party.papel) === "SEGURADO");
+      return {
+        numeroApolice: policy.numero_apolice,
+        state: contractStateOf(statusOf(policy.numero_apolice)),
+        birthDate: insured?.dataNascimentoFundacao ?? null,
+        coverageStartMonth: pickMonth(translated.datas.inicioVigencia),
+        coverages: translated.itens.flatMap(item => item.coberturas.map(({ codigo, nome }) => ({ code: codigo, name: nome }))),
+        proposta: policy.proposta,
+      };
+    }), referenceDate, data);
+  });
+
+export const loadAnalyticsAggregates = createServerOnlyFn(
+  async (
+    data: z.infer<typeof AnalyticsInputSchema>,
+    collectionBounds?: CollectionBounds,
+  ): Promise<AnalyticsAggregates> => {
+    const { getOperationalContext } = await import("@/lib/environment/context.server");
+    const operationalContext = getOperationalContext();
+    const [policies, emissions, billing] = await readAnalyticsSources();
 
     const policyNumbers = policies.map((policy) => policy.numero_apolice);
     const startMonthByPolicy = new Map<string, string>();
@@ -185,10 +269,16 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
 
     const normalizedEmissions = emissions.map((emission) => {
       const raw = recordFrom(emission.proposta);
+      const type = resolveEndorsementType(raw);
       return {
         ...emission,
         month: pickMonth(resolveEmissionDate(raw) ?? emission.created_at),
-        type: resolveEndorsementType(raw),
+        recordedMonth: recordedOperationalMonth(
+          emission.numero_endosso === "000000" && emission.data_emissao_original
+            ? emission.data_emissao_original
+            : type ? recordFrom(raw[`endosso_${type}`]).data_emissao : resolveProposta(raw).data_emissao,
+        ),
+        type,
         isPolicy: Number.parseInt(emission.numero_endosso.replace(/\D/g, ""), 10) === 0,
       };
     });
@@ -297,30 +387,73 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
     const repasseByMonth = buildRepasseSeries(repasseInputByMonth, repasseStartMonth ?? null);
 
     const referenceDate = currentFortalezaDate();
-    const dedupedBilling = dedupeBillingRecords(billing);
-
-    const billingByPolicy = new Map<string, BillingRecord[]>();
-    for (const row of dedupedBilling) {
-      const rows = billingByPolicy.get(row.numero_apolice) ?? [];
-      rows.push(row);
-      billingByPolicy.set(row.numero_apolice, rows);
+    const recordedMonths = new Map<string, IssuanceBucket>();
+    const documented = new Set<string>();
+    const seenOriginals = new Set<string>();
+    const correctionMonthsByPolicy = new Map<string, string[]>();
+    const undatedByPolicy = new Map<string, number>();
+    let undated = 0;
+    let undatedCorrections = 0;
+    for (const row of normalizedEmissions) {
+      if (!row.isPolicy && !row.type) continue;
+      const seq = policyDocumentSequence(row.numero_endosso, row.numero_apolice);
+      if (!seq) continue;
+      const key = JSON.stringify([row.numero_apolice, seq]);
+      if (documented.has(key)) continue;
+      documented.add(key);
+      if (row.isPolicy) seenOriginals.add(row.numero_apolice);
+      const correction = row.type === "A" && aClassification.get(row.id) === "correction";
+      if (!row.recordedMonth || row.recordedMonth > referenceDate.slice(0, 7)) {
+        undated++;
+        if (correction) {
+          undatedCorrections++;
+          undatedByPolicy.set(row.numero_apolice, (undatedByPolicy.get(row.numero_apolice) ?? 0) + 1);
+        }
+        continue;
+      }
+      const month = row.recordedMonth;
+      const bucket = recordedMonths.get(month) ?? {
+        month, label: monthLabel(month), apolices: 0, endossoAFatura: 0,
+        endossoACorrecao: 0, endossoB: 0, endossoC: 0, endossoD: 0, total: 0,
+      };
+      if (row.isPolicy) bucket.apolices++;
+      else if (correction) {
+        bucket.endossoACorrecao++;
+        const months = correctionMonthsByPolicy.get(row.numero_apolice) ?? [];
+        months.push(month);
+        correctionMonthsByPolicy.set(row.numero_apolice, months);
+      } else if (row.type === "A") bucket.endossoAFatura++;
+      else if (row.type === "B") bucket.endossoB = (bucket.endossoB ?? 0) + 1;
+      else if (row.type === "C") bucket.endossoC++;
+      else if (row.type === "D") bucket.endossoD = (bucket.endossoD ?? 0) + 1;
+      bucket.total++;
+      recordedMonths.set(month, bucket);
     }
-
-    const endorsementSignalsByPolicy = new Map<string, PolicyEndorsementSignal[]>();
-    for (const emission of emissions) {
-      const signals = endorsementSignalsByPolicy.get(emission.numero_apolice) ?? [];
-      signals.push(policyEndorsementSignal(emission));
-      endorsementSignalsByPolicy.set(emission.numero_apolice, signals);
+    for (const policy of policies) {
+      if (seenOriginals.has(policy.numero_apolice)) continue;
+      const month = recordedOperationalMonth(resolveProposta(recordFrom(policy.proposta)).data_emissao);
+      if (!month || month > referenceDate.slice(0, 7)) {
+        undated++;
+        continue;
+      }
+      const bucket = recordedMonths.get(month) ?? {
+        month, label: monthLabel(month), apolices: 0, endossoAFatura: 0,
+        endossoACorrecao: 0, endossoB: 0, endossoC: 0, endossoD: 0, total: 0,
+      };
+      bucket.apolices++;
+      bucket.total++;
+      recordedMonths.set(month, bucket);
     }
+    const { dedupedBilling, billingByPolicy, statusOf } = policyStatusReader(
+      emissions, billing, data.delinquencyDays, referenceDate,
+    );
 
+    const policyStatuses = new Map<string, PolicyStatus>();
     const portfolioInput: PortfolioPolicyInput[] = policies.map((policy) => {
       const translated = translateProposta(policy.proposta);
       const insured = translated.partes.find((party) => normalizedText(party.papel) === "SEGURADO");
-      const status = derivePolicyStatus(
-        billingByPolicy.get(policy.numero_apolice) ?? [],
-        endorsementSignalsByPolicy.get(policy.numero_apolice) ?? [],
-        { delinquencyAfterDays: data.delinquencyDays, referenceAt: `${referenceDate}T12:00:00Z` },
-      );
+      const status = statusOf(policy.numero_apolice);
+      policyStatuses.set(policy.numero_apolice, status);
       const issuanceMonth =
         pickMonth(
           translated.datas.dataEmissao ??
@@ -333,18 +466,20 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
 
       return {
         numeroApolice: policy.numero_apolice,
-        state: portfolioState(status.status),
+        state: contractStateOf(status),
         birthDate: insured?.dataNascimentoFundacao ?? null,
         issuanceMonth,
         coverages: translated.itens.flatMap((item) =>
           item.coberturas.map((coverage) => ({
             code: coverage.codigo,
             name: coverage.nome,
-            components: coverage.composicaoPremio.map((line) => ({
-              nature: line.natureza,
-              type: line.tipo,
-              valueUsd: line.valor,
-            })),
+            components: coverage.composicaoPremio
+              .filter((line) => normalizedText(line.moeda) === "USD")
+              .map((line) => ({
+                nature: line.natureza,
+                type: line.tipo,
+                valueUsd: line.valor,
+              })),
           })),
         ),
       };
@@ -372,16 +507,113 @@ export const getAnalyticsAggregates = createServerFn({ method: "GET" })
       coverageBuckets: portfolio.coveragePremiums.length,
     });
 
+    const [{ readInsuredCpf, approvedHistoricalInsured }, { summarizeInsuredRisk }] = await Promise.all([
+      import("@/lib/analytics/insured-identity.server"),
+      import("@/lib/analytics/insured-metrics.server"),
+    ]);
+    const insuredByPolicy = new Map<string, string>();
+    for (const policy of policies) {
+      const cpf = readInsuredCpf(policy.proposta);
+      if (cpf) insuredByPolicy.set(policy.numero_apolice, cpf);
+    }
+    const financialEvidence = buildFinancialReadModel(policies, emissions, dedupedBilling, {
+      asOf: referenceDate,
+      thresholdDays: financialHealth.thresholdDays,
+      policyStatuses,
+      approvedPredecessors: readApprovedPredecessors(process.env, operationalContext),
+      collectionBounds,
+      insuredByPolicy: approvedHistoricalInsured(insuredByPolicy, emissions),
+    });
+    const [{ derivePortfolioProfile }, { deriveGeographicAnalytics }, receiptStore] = await Promise.all([
+      import("@/lib/analytics/portfolio-profile"),
+      import("@/lib/analytics/geography.server"),
+      import("@/lib/analytics/receipt-forecast-store.server"),
+    ]);
+    const captureAvailable = operationalContext.scope === "homolog" &&
+      operationalContext.environment !== "production";
+    const assessed = [...policyStatuses].filter(([policy, status]) =>
+      contractStateOf(status) === "ATIVA" &&
+      billingByPolicy.get(policy)?.some((row) => isCivilDate(row.data_vencimento?.slice(0, 10))),
+    );
+    const portfolioPosition: PortfolioPosition | undefined = captureAvailable ? {
+      as_of: referenceDate,
+      active_policies: portfolio.status.activePolicies,
+      suspended_policies: portfolio.status.suspendedPolicies,
+      cancelled_policies: portfolio.status.cancelledPolicies,
+      assessed_policies: assessed.length,
+      delinquent_policies: assessed.filter(([, status]) => status === "INADIMPLENTE").length,
+      threshold_days: financialHealth.thresholdDays,
+    } : undefined;
+    const initial = await receiptStore.readInitialReceiptForecasts();
+    const laterProposalsByPolicy = new Map<string, Record<string, unknown>[]>();
+    for (const document of normalizedEmissions) {
+      if (document.isPolicy || (document.type !== "A" && document.type !== "B")) continue;
+      const proposals = laterProposalsByPolicy.get(document.numero_apolice) ?? [];
+      proposals.push(recordFrom(document.proposta));
+      laterProposalsByPolicy.set(document.numero_apolice, proposals);
+    }
+    const beneficiaryPolicies = policies.map((policy) => ({
+      state: contractStateOf(policyStatuses.get(policy.numero_apolice)!),
+      proposta: recordFrom(policy.proposta),
+      laterProposals: laterProposalsByPolicy.get(policy.numero_apolice),
+    }));
+
     return {
       issuancesByMonth,
-      correctionsByPolicy: classifiedA.correctionsByPolicy,
+      observedIssuances: { months: [...recordedMonths.values()].sort((a, b) => a.month.localeCompare(b.month)), undated },
+      undatedCorrections,
+      correctionsByPolicy: classifiedA.correctionsByPolicy.map(({ numeroApolice }) => {
+        const status = policyStatuses.get(numeroApolice);
+        return { correctionMonths: correctionMonthsByPolicy.get(numeroApolice) ?? [], state: status ? contractStateOf(status) : undefined, undatedCorrections: undatedByPolicy.get(numeroApolice) };
+      }),
       financialHealth,
+      documentaryCollection: deriveDocumentaryCollection(
+        dedupedBilling,
+        referenceDate,
+        financialHealth.thresholdDays,
+        policyStatuses,
+      ),
+      financialEvidence,
+      receiptComparison: receiptStore.compareReceiptForecastMonths(
+        financialEvidence, initial, financialHealth.thresholdDays,
+        { requirePriorClose: operationalContext.scope === "production" },
+      ),
+      receiptCaptureAvailable: captureAvailable,
       repasseByMonth,
       portfolioStatus: portfolio.status,
+      insuredRisk: summarizeInsuredRisk(policyStatuses, insuredByPolicy),
+      portfolioPosition,
+      portfolioProfile: derivePortfolioProfile(portfolioInput.map((policy, index) => ({
+        ...policy,
+        coverageStartMonth: startMonthByPolicy.get(policy.numeroApolice) ?? null,
+        proposta: recordFrom(policies[index]?.proposta),
+      })), referenceDate),
+      geography: deriveGeographicAnalytics(
+        policies.map((policy) => {
+          const status = policyStatuses.get(policy.numero_apolice)!;
+          return {
+            policyNumber: policy.numero_apolice,
+            state: contractStateOf(status),
+            status: data.delinquencyDays === DEFAULT_KPI_TARGETS.inadimplenciaDias ? status : undefined,
+            proposal: recordFrom(policy.proposta),
+          };
+        }),
+        referenceDate,
+      ),
       policyAges: portfolio.policyAges,
+      beneficiaryRelationsByState: deriveBeneficiaryRelationsByState(beneficiaryPolicies),
+      beneficiaryCapitalByState: deriveBeneficiaryCapital(beneficiaryPolicies),
       coveragePremiums: portfolio.coveragePremiums,
+      coveragePremiumsByState: portfolio.coveragePremiumsByState,
     };
-  });
+  },
+);
+
+function recordedOperationalMonth(value: unknown) {
+  if (isCivilDate(value)) return value.slice(0, 7);
+  if (typeof value !== "string" || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return null;
+  return fortalezaDateKey(value).slice(0, 7) || null;
+}
 
 function recordFrom(value: unknown): Record<string, unknown> {
   if (value && typeof value === "object" && !Array.isArray(value)) {

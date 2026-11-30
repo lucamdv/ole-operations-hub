@@ -1,3 +1,5 @@
+import { originalEmissionObservations } from "./original-emission.ts";
+
 export type JsonRecord = Record<string, unknown>;
 
 export interface NormalizedBillingItem {
@@ -246,6 +248,7 @@ export function normalizeEmissionDocument(
   value: unknown,
   fallbackPolicyNumber: string,
   fallbackDocumentNumber: string,
+  listedOriginalDate?: unknown,
 ): JsonRecord {
   const outer = isJsonRecord(value) ? value : {};
   const root = isJsonRecord(outer.apolice)
@@ -260,14 +263,31 @@ export function normalizeEmissionDocument(
     policyDigits.length >= 6 ? `${policyDigits.slice(0, -6)}000000` : fallbackPolicyNumber;
   const rawEndorsement = firstValue(root, ["numero_endosso_seguradora", "numero_endosso"]);
   const endorsementDigits = String(rawEndorsement ?? fallbackEndorsement).replace(/\D/g, "");
+  const sequence = (endorsementDigits || fallbackEndorsement).slice(-6).padStart(6, "0");
+  const originalDates = sequence === "000000" && fallbackEndorsement === sequence &&
+    fallbackDocumentNumber === canonicalPolicy && !isJsonRecord(outer.endosso)
+    ? originalEmissionObservations(root.data_emissao, listedOriginalDate)
+    : [];
 
   return {
     numero_apolice_seguradora: canonicalPolicy,
-    numero_endosso_seguradora: (endorsementDigits || fallbackEndorsement)
-      .slice(-6)
-      .padStart(6, "0"),
+    numero_endosso_seguradora: sequence,
     premio_liquido: Number(root.premio_liquido ?? 0) || 0,
     proposta: isJsonRecord(root.proposta) ? root.proposta : root,
+    ...(originalDates.length ? { data_emissao_original: originalDates } : {}),
+  };
+}
+
+/** Retry metadata for an already stored original without replaying its proposal. */
+export function recoverOriginalEmissionObservation(value: unknown, policy: string, listed: unknown) {
+  if (!/^\d{24}000000$/.test(policy)) return null;
+  const detailDates = normalizeEmissionDocument(value, policy, policy).data_emissao_original as
+    | string[] | undefined;
+  const listedDates = originalEmissionObservations(listed);
+  if (!detailDates?.length || !listedDates.length) return null;
+  return {
+    numero_apolice: policy,
+    data_emissao_original: originalEmissionObservations(...detailDates, ...listedDates),
   };
 }
 

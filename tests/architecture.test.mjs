@@ -216,8 +216,9 @@ test("UI oculta SOLUCIONAR e preserva integração legada fora da interface", as
   assert.doesNotMatch(envExample, /^VITE_N8N_CORRECTION_WEBHOOK_URL=/m);
 });
 
-test("analytics exibe somente os painéis operacionais e financeiros definidos", async () => {
-  const analytics = await read("src/routes/_authenticated/analytics.tsx");
+test("analytics preserva os painéis existentes e organiza as quatro áreas do catálogo", async () => {
+  const analytics = await read("src/components/analytics/analytics-dashboard.tsx");
+  const modules = await read("src/lib/analytics/module-config.ts");
   const policiesPage = await read("src/routes/_authenticated/apolices.index.tsx");
   const charts = await read("src/components/analytics/dashboard-charts.tsx");
   const settings = await read("src/components/settings/metas-tab.tsx");
@@ -277,24 +278,25 @@ test("analytics exibe somente os painéis operacionais e financeiros definidos",
   assert.match(migration, /REVOKE ALL.*anon, authenticated/);
   assert.match(responseModeMigration, /UNIQUE \(incident_key, detected_at, mode\)/);
   assert.match(kpiServer, /\.eq\("mode", "production"\)/);
-  assert.match(analytics, /Pasta \{category === "operational"/);
-  assert.match(analytics, /label="Operacional"/);
-  assert.match(analytics, /label="Financeiro"/);
+  for (const area of ["Visão Geral", "Financeiro", "Carteira", "Operacional"]) {
+    assert.ok(modules.includes(area));
+  }
+  assert.match(analytics, /<AnalyticsChartView/);
   assert.match(charts, /type="month"/);
   assert.match(charts, /KNOWN_AUDIT_ERROR_TYPES/);
   assert.match(charts, /endossoAFatura/);
   assert.match(charts, /endossoACorrecao/);
   assert.doesNotMatch(charts, /endossoB|endossoD/);
-  assert.match(charts, /includeCancelled/);
-  assert.match(charts, /includeSuspended/);
+  assert.match(charts, /useContractScope\("ageDistribution", selection\)/);
+  assert.match(charts, /scopePortfolioStatus\(/);
   assert.match(charts, /buildDynamicAgeHistogram/);
   assert.match(charts, /Excelsior/);
   assert.match(charts, /Corretagem para repasse/);
   assert.match(charts, /dataKey="oleUsd"/);
   assert.match(charts, /visibleRecipients/);
   assert.match(settings, /inadimplenciaDias/);
-  assert.match(analytics, /PolicyAgeHistogram/);
-  assert.match(analytics, /CoveragePremiumChart/);
+  assert.match(modules, /ageDistribution:\s*\{\s*tab: "portfolio"/);
+  assert.match(modules, /coveragePremium:\s*\{\s*tab: "financial"/);
   assert.match(policiesPage, /useKpiTargets/);
   assert.match(policiesPage, /targets\.inadimplenciaDias/);
   assert.doesNotMatch(policiesPage, /usePolicyStatusRules/);
@@ -303,13 +305,15 @@ test("analytics exibe somente os painéis operacionais e financeiros definidos",
   assert.doesNotMatch(profileSettings, /Visualização de gráficos/);
 
   const aggregateSource = await read("src/lib/analytics.functions.ts");
-  assert.match(aggregateSource, /derivePolicyStatus/);
-  assert.match(aggregateSource, /delinquencyAfterDays: data\.delinquencyDays/);
+  const statusReader = await read("src/lib/analytics/policy-status-reader.ts");
+  assert.match(aggregateSource, /import \{ policyStatusReader \}/);
+  assert.match(aggregateSource, /policyStatusReader\(\s*emissions, billing, data\.delinquencyDays, referenceDate/);
+  assert.match(statusReader, /derivePolicyStatus\([\s\S]*?\{ delinquencyAfterDays, referenceAt:/);
   assert.match(aggregateSource, /derivePortfolioAnalytics/);
 });
 
 test("analytics permite comparar, manipular, salvar e exportar painéis", async () => {
-  const analytics = await read("src/routes/_authenticated/analytics.tsx");
+  const analytics = await read("src/components/analytics/analytics-dashboard.tsx");
   const charts = await read("src/components/analytics/dashboard-charts.tsx");
   const dialog = await read("src/components/analytics/compare-dialog.tsx");
   const comparison = await read("src/routes/_authenticated/analytics_.comparar.tsx");
@@ -317,7 +321,7 @@ test("analytics permite comparar, manipular, salvar e exportar painéis", async 
   const storage = await read("src/lib/analytics/comparison-views.ts");
 
   assert.match(analytics, /CompareChartsDialog/);
-  assert.match(dialog, /Pesquisar por título, tipo ou categoria/);
+  assert.match(dialog, /aria-label="Pesquisar gráficos"/);
   assert.match(dialog, /ChartThumbnail/);
   assert.match(charts, /data-export="chart"/);
   assert.match(comparison, /DateRangeFilter/);
@@ -437,11 +441,13 @@ test("pipeline v2 faz reconciliação única desde abril e depois volta ao delta
   assert.match(source, /previousFinishedAt/);
 });
 
-test("emissões consultam somente documentos ausentes na plataforma", async () => {
+test("emissões preservam a seleção incremental e recuperam apenas datas originais ausentes", async () => {
   const source = await read("src/lib/excelsior/motor-sync.server.ts");
-  assert.match(source, /endorsements\(numero_endosso\)/);
+  assert.match(source, /endorsements\(numero_endosso, data_emissao_original\)/);
   assert.match(source, /selectMissingEndorsementDocuments/);
   assert.doesNotMatch(source, /buildEndorsementDocumentNumbers\(/);
+  assert.match(source, /if \(missingOriginalDates\.has\(policyNumber\) && originalEmissionInstant\(policy\.data_emissao\)\)/);
+  assert.match(source, /originais_pendentes: \[\.\.\.recoveredDates\.values\(\)\]/);
 });
 
 test("sincronização ativa é recuperada após F5 e possui trava contra concorrência", async () => {

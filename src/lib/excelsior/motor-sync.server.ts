@@ -8,6 +8,7 @@ import {
   isOpenActiveBillingState,
   normalizeBillingResponse,
   normalizeEmissionDocument,
+  recoverOriginalEmissionObservation,
   planBillingRefresh,
   selectMissingEndorsementDocuments,
   type JsonRecord,
@@ -219,19 +220,24 @@ async function loadBillingContext(syncStartedAt: Date): Promise<BillingContext> 
 }
 
 async function syncPoliciesAndEndorsements(runId: string, client: ExcelsiorMotorClient) {
+  const { originalEmissionInstant } = await import("./original-emission");
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data: storedPolicies, error: storedPoliciesError } = await supabaseAdmin
     .from("policies")
-    .select("numero_apolice, endorsements(numero_endosso)");
+    .select("numero_apolice, endorsements(numero_endosso, data_emissao_original)");
   if (storedPoliciesError) throw storedPoliciesError;
 
   const storedSequences = new Map<string, Set<string>>();
+  const missingOriginalDates = new Set<string>();
   for (const stored of (storedPolicies ?? []) as Array<{
     numero_apolice: string;
-    endorsements: Array<{ numero_endosso: string }> | null;
+    endorsements: Array<{ numero_endosso: string; data_emissao_original: string | null }> | null;
   }>) {
     const policyNumber = basePolicyNumber({ numero_apolice: stored.numero_apolice });
     if (!policyNumber) continue;
+    if (stored.endorsements?.some(item => item.numero_endosso === "000000" && !item.data_emissao_original)) {
+      missingOriginalDates.add(policyNumber);
+    }
     storedSequences.set(
       policyNumber,
       new Set((stored.endorsements ?? []).map((item) => item.numero_endosso)),
@@ -252,6 +258,7 @@ async function syncPoliciesAndEndorsements(runId: string, client: ExcelsiorMotor
 
   const policyConcurrency = concurrencyFromEnv("EXCELSIOR_POLICY_CONCURRENCY", 2);
   const documentConcurrency = concurrencyFromEnv("EXCELSIOR_DOCUMENT_CONCURRENCY", 4);
+  const recoveredDates = new Map<string, NonNullable<ReturnType<typeof recoverOriginalEmissionObservation>>>();
   const groups = await mapWithConcurrency(policies, policyConcurrency, async (policy) => {
     await assertRunActive(runId);
     const policyNumber = basePolicyNumber(policy);
@@ -263,10 +270,16 @@ async function syncPoliciesAndEndorsements(runId: string, client: ExcelsiorMotor
       lastEndorsementFromContract(contract),
       storedSequences.get(policyNumber) ?? [],
     );
+    if (missingOriginalDates.has(policyNumber) && originalEmissionInstant(policy.data_emissao)) {
+      await assertRunActive(runId);
+      const original = await client.getIssuanceDocument(policyNumber).catch(() => null);
+      const observation = recoverOriginalEmissionObservation(original, policyNumber, policy.data_emissao);
+      if (observation) recoveredDates.set(policyNumber, observation);
+    }
     return mapWithConcurrency(documents, documentConcurrency, async (documentNumber) => {
       await assertRunActive(runId);
       const raw = await client.getIssuanceDocument(documentNumber);
-      return normalizeEmissionDocument(raw, policyNumber, documentNumber);
+      return normalizeEmissionDocument(raw, policyNumber, documentNumber, policy.data_emissao);
     });
   });
 
@@ -276,6 +289,7 @@ async function syncPoliciesAndEndorsements(runId: string, client: ExcelsiorMotor
     origem: "MOTOR OLÉ — API DIRETA",
     total_apolices: updatedPolicies,
     dados: groups.flat(),
+    originais_pendentes: [...recoveredDates.values()].sort((a, b) => a.numero_apolice.localeCompare(b.numero_apolice)),
   };
   const { persistPolicySyncPayload } = await import("@/routes/api/public/policy-sync-callback");
   return persistPolicySyncPayload(runId, payload);

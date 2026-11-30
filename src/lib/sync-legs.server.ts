@@ -56,7 +56,7 @@ export async function markSyncLeg(
   if (done(r.emissoes_status) && done(r.cobrancas_status)) {
     const failed = r.emissoes_status === "error" || r.cobrancas_status === "error";
     const recovering = r.emissoes_status === "partial" || r.cobrancas_status === "partial";
-    await supabaseAdmin
+    const result = await supabaseAdmin
       .from("policy_sync_runs")
       .update({
         status: failed ? "error" : recovering ? "partial" : "success",
@@ -64,5 +64,13 @@ export async function markSyncLeg(
         duration_ms: Date.now() - new Date(r.created_at).getTime(),
       } as never)
       .eq("id", runId);
+    if (!result.error && process.env.ANALYTICS_HISTORY_ENABLED === "1") {
+      try {
+        const { processProspectiveHistory } = await import("@/lib/analytics/prospective-history-worker.server");
+        await processProspectiveHistory();
+      } catch {
+        console.warn("[Analytics] Captura pendente para uma próxima sincronização.");
+      }
+    }
   }
 }

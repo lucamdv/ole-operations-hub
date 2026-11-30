@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { AlertTriangle, Ban, ChevronDown, Clock3, PauseCircle, ShieldCheck } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import {
   Bar,
   BarChart,
@@ -15,110 +15,190 @@ import {
   YAxis,
 } from "recharts";
 import { ResponsiveContainer } from "@/components/charts/in-view-container";
+import { BeneficiaryRelationsPanel } from "@/components/analytics/beneficiary-relations-panel";
+import { CollectionPositionPanel } from "@/components/analytics/collection-position-panel";
+import { ContractScopeFilter } from "@/components/analytics/contract-scope-filter";
+import { FinancialEvidencePanel } from "@/components/analytics/financial-evidence-panel";
+import { InsuredCohortsContent, InsuredLtvContent, InsuredRiskContent } from "@/components/analytics/insured-metrics-panels";
+import { ContextualFilters, PanelPeriodFields, PeriodFilter, type PanelPeriodControl } from "@/components/analytics/contextual-filters";
+import { PortfolioAgeContent, PortfolioProfessionsPanel, PortfolioStatusContent } from "@/components/analytics/portfolio-profile-panels";
+import { PortfolioHistoryPanel } from "@/components/analytics/portfolio-history-panel";
+import { ReceiptComparisonPanel } from "@/components/analytics/receipt-comparison-panel";
+import { InconsistencyRatePanel, OperationalRecurrencePanel } from "@/components/analytics/operational-audit-charts";
+import { OperationalCorrectionHistogram, OperationalIssuanceChart } from "@/components/analytics/operational-emission-charts";
+import { ReceiptForecastCaptureAction } from "@/components/analytics/receipt-forecast-capture-action";
+import { useContractScope, type ContractScopeProps } from "@/hooks/use-contract-scope";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { REPASSE_RULES } from "@/lib/analytics/repasse-rules";
+import { countChartLayout } from "@/lib/analytics/chart-presentation";
+import {
+  COLLECTION_AGE_RANGES,
+  COLLECTION_STAGES,
+  summarizeDocumentaryCollection,
+} from "@/lib/analytics/documentary-collection";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { ANALYTICS_MODULES, ANALYTICS_TABS, type AnalyticsChartId, type AnalyticsTab } from "@/lib/analytics/module-config";
+import { scopePortfolioStatus } from "@/lib/analytics/contract-scope";
 import { buildDynamicAgeHistogram, buildDynamicHistogram } from "@/lib/analytics/dashboard-core";
 import type { AnalyticsAggregates } from "@/lib/analytics.functions";
+import { formatPanelPeriod } from "@/lib/analytics/date-filter";
+import { derivePaymentTime, normalizePaymentTimeOptions, paymentTimeScope, PAYMENT_TIME_CADENCES, PAYMENT_TIME_PERSPECTIVES, type PaymentTimeOptions } from "@/lib/analytics/payment-time";
+import { PaymentTimePanel } from "./payment-time-panel";
 import { KNOWN_AUDIT_ERROR_TYPES } from "@/lib/audit/error-groups";
 import { formatCompact, formatInt, formatUSD } from "@/lib/format";
 import type { RecurrenceKpi } from "@/lib/kpis/derive";
 import { cn } from "@/lib/utils";
 
-export type AnalyticsCategory = "operational" | "financial";
-export type AnalyticsChartId =
-  | "portfolioStatus"
-  | "ageDistribution"
-  | "coveragePremium"
-  | "financialHealth"
-  | "repasse"
-  | "recurrence"
-  | "corrections"
-  | "issuances";
+export type { AnalyticsChartId } from "@/lib/analytics/module-config";
+
+const GeographicIntelligence = lazy(async () => ({
+  default: (await import("@/components/analytics/geographic-intelligence")).GeographicIntelligence,
+}));
 
 export interface AnalyticsCatalogItem {
   id: AnalyticsChartId;
   title: string;
   description: string;
-  category: AnalyticsCategory;
-  categoryLabel: "Operacional" | "Financeiro";
-  chartType: "Indicadores" | "Lista" | "Histograma" | "Barras" | "Composto";
-  thumbnail: readonly number[];
+  category: Exclude<AnalyticsTab, "overview">;
+  categoryLabel: (typeof ANALYTICS_TABS)[number]["label"];
+  chartType: "Indicadores" | "Histograma" | "Barras" | "Composto" | "Mapa" | "Linha" | "Matriz";
 }
 
-export const ANALYTICS_CATALOG: readonly AnalyticsCatalogItem[] = [
+const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "categoryLabel">[] = [
   {
     id: "recurrence",
     title: "Reincidências por tipo de erro",
     description: "Ocorrências reincidentes no mês selecionado.",
-    category: "operational",
-    categoryLabel: "Operacional",
-    chartType: "Lista",
-    thumbnail: [35, 72, 48, 86, 54],
+    chartType: "Composto",
+  },
+  {
+    id: "inconsistencyRate",
+    title: "Taxa de Inconsistências",
+    description: "Apólices reprovadas sobre unidades auditadas nas execuções elegíveis.",
+    chartType: "Composto",
   },
   {
     id: "corrections",
     title: "Endossos de correção por apólice",
     description: "Distribuição dinâmica das correções na carteira.",
-    category: "operational",
-    categoryLabel: "Operacional",
     chartType: "Histograma",
-    thumbnail: [88, 66, 43, 25, 12],
   },
   {
     id: "issuances",
     title: "Emissões por mês e por tipo",
     description: "Apólices, A de fatura, A de correção e C.",
-    category: "operational",
-    categoryLabel: "Operacional",
-    chartType: "Barras",
-    thumbnail: [42, 64, 53, 78, 68],
+    chartType: "Composto",
+  },
+  {
+    id: "portfolioHistory",
+    title: "Evolução da carteira ativa",
+    description: "Série de posições contratuais registradas.",
+    chartType: "Linha",
+  },
+  {
+    id: "delinquencyHistory",
+    title: "Evolução da inadimplência",
+    description: "Cobertura e inadimplência das apólices ativas em cada posição.",
+    chartType: "Linha",
   },
   {
     id: "portfolioStatus",
     title: "Situação das apólices",
     description: "Apólices ativas, canceladas e suspensas.",
-    category: "financial",
-    categoryLabel: "Financeiro",
     chartType: "Indicadores",
-    thumbnail: [84, 24, 14],
   },
   {
     id: "ageDistribution",
-    title: "Apólices por faixa etária",
+    title: "Segurados por faixa etária",
     description: "Distribuição dinâmica de idade dos segurados.",
-    category: "financial",
-    categoryLabel: "Financeiro",
     chartType: "Histograma",
-    thumbnail: [21, 48, 76, 62, 29],
+  },
+  {
+    id: "beneficiaries",
+    title: "Relações de beneficiários",
+    description: "Beneficiários e apólices por parentesco na carteira atual.",
+    chartType: "Barras",
+  },
+  {
+    id: "professions",
+    title: "Distribuição de profissões",
+    description: "Ocupações dos segurados distintos na carteira atual.",
+    chartType: "Barras",
+  },
+  {
+    id: "geography",
+    title: "Inteligência Geográfica",
+    description: "Distribuição territorial da carteira com proteção de grupos pequenos.",
+    chartType: "Mapa",
   },
   {
     id: "coveragePremium",
     title: "Prêmio gerado por cobertura",
-    description: "Participação de cada cobertura no prêmio da carteira ativa.",
-    category: "financial",
-    categoryLabel: "Financeiro",
+    description: "Participação de cada cobertura no prêmio da carteira atual.",
     chartType: "Barras",
-    thumbnail: [88, 70, 51, 34, 19],
   },
   {
     id: "financialHealth",
     title: "Saúde financeira da carteira",
     description: "Contratos em conformidade, atrasados e inadimplentes.",
-    category: "financial",
-    categoryLabel: "Financeiro",
     chartType: "Indicadores",
-    thumbnail: [82, 48, 23],
+  },
+  {
+    id: "ltv",
+    title: "LTV dos segurados",
+    description: "Prêmio bruto acumulado efetivamente pago em USD.",
+    chartType: "Composto",
+  },
+  {
+    id: "retention",
+    title: "Retenção, cancelamentos e churn",
+    description: "Risco atual por segurado e cobertura da série histórica.",
+    chartType: "Indicadores",
+  },
+  {
+    id: "cohorts",
+    title: "Coortes de aquisição",
+    description: "Segurados por mês do primeiro pagamento conciliado.",
+    chartType: "Matriz",
   },
   {
     id: "repasse",
     title: "Repasse Excelsior mês a mês",
     description: "Repasse líquido e sua composição mensal.",
-    category: "financial",
-    categoryLabel: "Financeiro",
     chartType: "Composto",
-    thumbnail: [32, 51, 44, 71, 83],
+  },
+  {
+    id: "collection",
+    title: "Funil de cobrança",
+    description: "Parcelas por documento e situação de cobrança na posição atual.",
+    chartType: "Barras",
+  },
+  {
+    id: "paymentTime",
+    title: "Tempo médio para pagamento",
+    description: "Intervalo entre a emissão comprovada e a quitação efetiva.",
+    chartType: "Linha",
+  },
+  {
+    id: "collectionAging",
+    title: "Inadimplência por faixa de atraso",
+    description: "Parcelas por documento em aberto, por dias após o vencimento.",
+    chartType: "Barras",
+  },
+  {
+    id: "cashForecast",
+    title: "Previsão e recebimentos",
+    description: "Agenda esperada, valores em aberto e caixa confirmado em USD.",
+    chartType: "Composto",
   },
 ] as const;
+
+export const ANALYTICS_CHART_DIRECTORY: readonly AnalyticsCatalogItem[] = CHART_METADATA.map((chart) => {
+  const category = ANALYTICS_MODULES[chart.id].tab;
+  const categoryLabel = ANALYTICS_TABS.find(({ id }) => id === category)!.label;
+  return { ...chart, category, categoryLabel };
+});
+export const ANALYTICS_CATALOG = ANALYTICS_CHART_DIRECTORY.filter(({ id }) => id !== "financialHealth");
 
 export interface AnalyticsRangeBounds {
   from: string | null;
@@ -192,7 +272,7 @@ export function AnalyticsCard({
       data-title={title}
       className={cn("panel flex h-full min-w-0 flex-col overflow-hidden p-4 sm:p-5", className)}
     >
-      <div className="mb-4 flex min-h-12 shrink-0 flex-wrap items-start justify-between gap-3">
+      <div className="analytics-chart-heading mb-4 flex min-h-12 shrink-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-[13px] font-semibold leading-5">{title}</h2>
           {subtitle ? (
@@ -210,9 +290,110 @@ export function AnalyticsCard({
 
 function EmptyChart({ text }: { text: string }) {
   return (
-    <div className="flex min-h-[240px] flex-1 items-center justify-center px-4 text-center text-[12px] text-muted-foreground">
+    <div className="analytics-chart-empty flex min-h-[240px] flex-1 items-center justify-center px-4 text-center text-[12px] text-muted-foreground">
       {text}
     </div>
+  );
+}
+
+function DocumentaryCollectionChart({
+  id,
+  aggregates,
+  bounds,
+}: {
+  id: "collection" | "collectionAging";
+  aggregates: AnalyticsAggregates;
+  bounds: AnalyticsRangeBounds;
+}) {
+  const position = aggregates.documentaryCollection;
+  const { referenceDate, thresholdDays } = aggregates.financialHealth;
+  const summary = summarizeDocumentaryCollection(position, bounds);
+  const aging = id === "collectionAging";
+  const meta = ANALYTICS_CHART_DIRECTORY.find((item) => item.id === id)!;
+  if (aggregates.financialEvidence?.collection) {
+    return (
+      <AnalyticsCard
+        title={meta.title}
+        subtitle="Obrigações reconciliadas na posição atual."
+        className="shadow-none"
+      >
+        <CollectionPositionPanel aging={aging} data={aggregates.financialEvidence.collection} bounds={bounds} />
+      </AnalyticsCard>
+    );
+  }
+  const rows = aging
+    ? COLLECTION_AGE_RANGES.map((label, index) => ({ label, count: summary.aging[index] ?? 0 }))
+    : Object.entries(summary.stages).map(([stage, count]) => ({
+        label: COLLECTION_STAGES[stage as keyof typeof COLLECTION_STAGES],
+        count,
+      }));
+  const max = Math.max(...rows.map(({ count }) => count));
+  const total = aging ? summary.stages.late + summary.stages.delinquent : summary.total;
+  const openCount = aging ? total : total - summary.stages.settled;
+  const reconciled = aging && !bounds.from && !bounds.to ? aggregates.financialEvidence?.aging : undefined;
+  const nonPayable = aging ? summary.nonPayableOverdue : summary.nonPayableOpen;
+  const dateLabel = (day: string) => day.split("-").reverse().join("/");
+  const { from, to } = bounds;
+  let dueLabel = "Vencimento em todo o período";
+  if (from && to) {
+    dueLabel = from === to
+      ? `Vencimento em ${dateLabel(from)}`
+      : `Vencimento de ${dateLabel(from)} a ${dateLabel(to)}`;
+  } else if (from) {
+    dueLabel = `Vencimento a partir de ${dateLabel(from)}`;
+  } else if (to) {
+    dueLabel = `Vencimento até ${dateLabel(to)}`;
+  }
+
+  return (
+    <AnalyticsCard title={meta.title} subtitle={meta.description}>
+      <p className="mb-3 text-xs text-muted-foreground">
+        Posição em {dateLabel(referenceDate)}. Inadimplência a partir de{" "}
+        {thresholdDays} {thresholdDays === 1 ? "dia" : "dias"} de atraso.
+      </p>
+      {max > 0 ? (
+        <ul aria-label={aging ? "Parcelas por faixa" : "Parcelas por situação"} className="space-y-3">
+          {rows.map(({ label, count }) => (
+            <li key={label} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1">
+              <span className="text-xs">{label}</span>
+              <span className="text-right text-xs font-semibold tabular-nums">{formatInt(count)}</span>
+              <div aria-hidden="true" className="col-span-2 h-2 rounded-full bg-surface-2">
+                <div
+                  className="h-full rounded-full bg-primary/80"
+                  style={{ width: `${(count / max) * 100}%` }}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="py-6 text-center text-xs text-muted-foreground">
+          Nenhuma parcela {aging ? "em atraso " : "classificável "}no período de vencimento.
+        </p>
+      )}
+      <p className="mt-4 border-t border-border pt-3 text-xs text-muted-foreground">
+        {formatInt(total)} {total === 1 ? "parcela documental" : "parcelas documentais"} no recorte.
+        {" "}{dueLabel}.
+        {position.unclassifiedDocuments > 0 && (
+          <> {formatInt(position.unclassifiedDocuments)} sem classificação na base carregada.</>
+        )}
+      </p>
+      {openCount > 0 && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          De {formatInt(openCount)} em aberto, {formatInt(nonPayable)} sem possibilidade de pagamento
+          pela situação atual da apólice. A elegibilidade das demais depende de reconciliação.
+        </p>
+      )}
+      {reconciled && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Saldo vencido recuperável conciliado ·{" "}
+          {reconciled.status === "unavailable"
+            ? "indisponível"
+            : formatUSD(reconciled.recoverableUsdCents / 100, { maximumFractionDigits: 2 })}
+          {reconciled.status === "partial" ? " · cobertura parcial" : ""}
+        </p>
+      )}
+    </AnalyticsCard>
   );
 }
 
@@ -229,41 +410,70 @@ function RevenueSummary({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function PortfolioStatusPanel({ aggregates }: { aggregates: AnalyticsAggregates }) {
-  const status = aggregates.portfolioStatus;
+const noContractSelection = "Nenhuma situação selecionada.";
+
+export function PortfolioStatusPanel({
+  aggregates,
+  ...selection
+}: { aggregates: AnalyticsAggregates } & ContractScopeProps) {
+  const scope = useContractScope("portfolioStatus", selection);
+  if (aggregates.portfolioProfile) {
+    return (
+      <AnalyticsCard
+        title="Situação das apólices"
+        subtitle="Posição contratual atual das apólices selecionadas."
+        actions={<ContractScopeFilter {...scope} />}
+        className="shadow-none"
+      >
+        <PortfolioStatusContent profile={aggregates.portfolioProfile} states={scope.states} settingsKey={scope.settingsKey} />
+      </AnalyticsCard>
+    );
+  }
+  const status = scopePortfolioStatus(aggregates.portfolioStatus, scope.states);
   return (
     <AnalyticsCard
       title="Situação das apólices"
-      subtitle="Visão contratual atual. Cancelamento exige endosso A por resilição; suspensão exige endosso C por inadimplência."
-      actions={
-        <span className="rounded-full border border-border bg-surface-2 px-2.5 py-1 font-mono text-[10px] text-muted-foreground">
-          {formatInt(status.totalPolicies)} apólices
-        </span>
-      }
+      subtitle="Posição contratual atual das apólices selecionadas."
+      actions={<ContractScopeFilter {...scope} />}
     >
-      <div className="grid gap-3 md:grid-cols-3">
-        <PortfolioStatusMetric
-          icon={<ShieldCheck className="h-4 w-4" />}
-          label="Apólices ativas"
-          value={status.activePolicies}
-          hint="inclui pagas, abertas, atrasadas e inadimplentes"
-          tone="active"
-        />
-        <PortfolioStatusMetric
-          icon={<PauseCircle className="h-4 w-4" />}
-          label="Apólices suspensas"
-          value={status.suspendedPolicies}
-          hint="endosso C por inadimplência"
-          tone="suspended"
-        />
-        <PortfolioStatusMetric
-          icon={<Ban className="h-4 w-4" />}
-          label="Apólices canceladas"
-          value={status.cancelledPolicies}
-          hint="endosso A por resilição"
-          tone="cancelled"
-        />
-      </div>
+      {scope.states.length === 0 ? (
+        <EmptyChart text={noContractSelection} />
+      ) : (
+        <>
+          <p className="mb-3 text-xs text-muted-foreground" aria-live="polite">
+            {formatInt(status.totalPolicies)} no escopo
+          </p>
+          <div className="grid gap-3 md:grid-cols-3">
+            {scope.states.includes("ATIVA") && (
+              <PortfolioStatusMetric
+                icon={<ShieldCheck className="h-4 w-4" />}
+                label="Apólices ativas"
+                value={status.activePolicies}
+                hint="inclui pagas, abertas, atrasadas e inadimplentes"
+                tone="active"
+              />
+            )}
+            {scope.states.includes("SUSPENSA") && (
+              <PortfolioStatusMetric
+                icon={<PauseCircle className="h-4 w-4" />}
+                label="Apólices suspensas"
+                value={status.suspendedPolicies}
+                hint="endosso C por inadimplência"
+                tone="suspended"
+              />
+            )}
+            {scope.states.includes("CANCELADA") && (
+              <PortfolioStatusMetric
+                icon={<Ban className="h-4 w-4" />}
+                label="Apólices canceladas"
+                value={status.cancelledPolicies}
+                hint="resilição ou encerramento documental confirmado"
+                tone="cancelled"
+              />
+            )}
+          </div>
+        </>
+      )}
     </AnalyticsCard>
   );
 }
@@ -300,121 +510,97 @@ function PortfolioStatusMetric({
   );
 }
 
-export function PolicyAgeHistogram({ aggregates }: { aggregates: AnalyticsAggregates }) {
-  const [includeCancelled, setIncludeCancelled] = useState(false);
-  const [includeSuspended, setIncludeSuspended] = useState(false);
-  const includedStates = useMemo(
-    () =>
-      new Set([
-        "ATIVA",
-        ...(includeCancelled ? (["CANCELADA"] as const) : []),
-        ...(includeSuspended ? (["SUSPENSA"] as const) : []),
-      ]),
-    [includeCancelled, includeSuspended],
-  );
-  const ages = useMemo(
-    () =>
-      aggregates.policyAges
-        .filter((policy) => includedStates.has(policy.state))
-        .map((policy) => policy.age),
-    [aggregates.policyAges, includedStates],
-  );
-  const data = useMemo(() => buildDynamicAgeHistogram(ages), [ages]);
-  const selectedPolicies =
-    aggregates.portfolioStatus.activePolicies +
-    (includeCancelled ? aggregates.portfolioStatus.cancelledPolicies : 0) +
-    (includeSuspended ? aggregates.portfolioStatus.suspendedPolicies : 0);
+export function PolicyAgeHistogram({
+  aggregates,
+  ...selection
+}: { aggregates: AnalyticsAggregates } & ContractScopeProps) {
+  const scope = useContractScope("ageDistribution", selection);
+  if (aggregates.portfolioProfile) {
+    return (
+      <AnalyticsCard
+        title="Segurados por faixa etária"
+        actions={<ContractScopeFilter {...scope} />}
+        className="shadow-none"
+      >
+        <PortfolioAgeContent profile={aggregates.portfolioProfile} states={scope.states} settingsKey={scope.settingsKey} thresholdDays={aggregates.financialHealth.thresholdDays} />
+      </AnalyticsCard>
+    );
+  }
+  const ages = aggregates.policyAges
+    .filter((policy) => scope.states.includes(policy.state))
+    .map((policy) => policy.age);
+  const data = buildDynamicAgeHistogram(ages);
+  const layout = countChartLayout(data.map(({ count }) => count));
+  const selectedPolicies = scopePortfolioStatus(
+    aggregates.portfolioStatus,
+    scope.states,
+  ).totalPolicies;
   const missingAges = Math.max(0, selectedPolicies - ages.length);
 
   return (
     <AnalyticsCard
       title="Apólices por faixa etária"
-      subtitle="Segurados de apólices ativas por padrão. Os intervalos se adaptam à idade mínima, máxima e ao tamanho da carteira."
-      actions={
-        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-surface-2 p-1">
-          <span className="px-1.5 text-[9.5px] font-medium uppercase tracking-wider text-muted-foreground">
-            Incluir
-          </span>
-          <AgeStateToggle
-            label="Canceladas"
-            active={includeCancelled}
-            onClick={() => setIncludeCancelled((current) => !current)}
-          />
-          <AgeStateToggle
-            label="Suspensas"
-            active={includeSuspended}
-            onClick={() => setIncludeSuspended((current) => !current)}
-          />
-        </div>
-      }
+      subtitle="Cada apólice selecionada contribui com a idade do seu segurado. Os intervalos se adaptam às idades disponíveis."
+      actions={<ContractScopeFilter {...scope} />}
     >
-      {data.length === 0 ? (
-        <EmptyChart text="Não há datas de nascimento válidas nas apólices selecionadas." />
-      ) : (
-        <>
-          <div className="mb-3 flex flex-wrap gap-2 text-[10px] text-muted-foreground">
+      {scope.states.length > 0 && (
+        <div
+          className="mb-3 flex flex-wrap gap-2 text-[10px] text-muted-foreground"
+          aria-live="polite"
+        >
+          <span className="rounded-full bg-surface-2 px-2.5 py-1">
+            {formatInt(ages.length)} de {formatInt(selectedPolicies)} com idade identificada
+          </span>
+          {missingAges > 0 ? (
             <span className="rounded-full bg-surface-2 px-2.5 py-1">
-              {formatInt(ages.length)} com idade identificada
+              {formatInt(missingAges)} sem data válida
             </span>
-            {missingAges > 0 ? (
-              <span className="rounded-full bg-surface-2 px-2.5 py-1">
-                {formatInt(missingAges)} sem data válida
-              </span>
-            ) : null}
-          </div>
-          <div className="h-[300px] w-full min-w-0 sm:h-[340px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data} margin={{ top: 28, right: 16, left: 0, bottom: 8 }}>
-                <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-                <XAxis {...chartXAxisProps} dataKey="label" />
-                <YAxis {...chartYAxisProps} />
-                <Tooltip
-                  {...tooltipProps}
-                  formatter={(value) => [formatInt(Number(value)), "Apólices"]}
-                  labelFormatter={(label) => `${label} anos`}
+          ) : null}
+        </div>
+      )}
+      {data.length === 0 ? (
+        <EmptyChart
+          text={
+            scope.states.length === 0
+              ? noContractSelection
+              : selectedPolicies === 0
+                ? "Não há apólices nas situações selecionadas."
+                : "Não há datas de nascimento válidas nas apólices selecionadas."
+          }
+        />
+      ) : (
+        <div className="w-full min-w-0" style={{ height: layout.height }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data} margin={{ top: 28, right: 16, left: 0, bottom: 8 }}>
+              <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
+              <XAxis {...chartXAxisProps} dataKey="label" />
+              <YAxis {...chartYAxisProps} ticks={layout.ticks} domain={layout.domain} />
+              <Tooltip
+                {...tooltipProps}
+                formatter={(value) => [formatInt(Number(value)), "Apólices"]}
+                labelFormatter={(label) => `${label} anos`}
+              />
+              <Bar
+                dataKey="count"
+                name="Apólices"
+                fill="var(--info)"
+                radius={[6, 6, 0, 0]}
+                maxBarSize={layout.maxBarSize}
+              >
+                <LabelList
+                  dataKey="count"
+                  position="top"
+                  formatter={numberLabel}
+                  fill="var(--foreground)"
+                  fontSize={11}
+                  fontWeight={600}
                 />
-                <Bar dataKey="count" name="Apólices" fill="var(--info)" radius={[6, 6, 0, 0]}>
-                  <LabelList
-                    dataKey="count"
-                    position="top"
-                    formatter={numberLabel}
-                    fill="var(--foreground)"
-                    fontSize={11}
-                    fontWeight={600}
-                  />
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </>
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
       )}
     </AnalyticsCard>
-  );
-}
-
-function AgeStateToggle({
-  label,
-  active,
-  onClick,
-}: {
-  label: string;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cn(
-        "h-7 rounded-lg px-2.5 text-[10px] font-medium transition",
-        active
-          ? "bg-primary text-primary-foreground shadow-sm"
-          : "text-muted-foreground hover:text-foreground",
-      )}
-    >
-      {label}
-    </button>
   );
 }
 
@@ -466,16 +652,21 @@ const INITIAL_COVERAGE_VISIBILITY: CoverageRecipientVisibility = {
 export function CoveragePremiumChart({
   aggregates,
   bounds,
+  periodControl,
+  ...selection
 }: {
   aggregates: AnalyticsAggregates;
   bounds: AnalyticsRangeBounds;
-}) {
+  periodControl?: PanelPeriodControl;
+} & ContractScopeProps) {
+  const scope = useContractScope("coveragePremium", selection);
+  const mobile = useIsMobile();
   const [visibleRecipients, setVisibleRecipients] = useState<CoverageRecipientVisibility>(
     INITIAL_COVERAGE_VISIBILITY,
   );
   const coverageRows = useMemo(() => {
     const byCoverage = new Map<string, CoverageChartDatum>();
-    for (const row of aggregates.coveragePremiums) {
+    for (const row of scope.states.flatMap((state) => aggregates.coveragePremiumsByState[state])) {
       if (row.month && !monthInRange(row.month, bounds)) continue;
       if (!row.month && (bounds.from || bounds.to)) continue;
       const key = row.code?.trim() || normalizedError(row.coverage);
@@ -501,7 +692,7 @@ export function CoveragePremiumChart({
       ...row,
       displayName: row.coverage.length > 28 ? `${row.coverage.slice(0, 27)}…` : row.coverage,
     }));
-  }, [aggregates.coveragePremiums, bounds]);
+  }, [aggregates.coveragePremiumsByState, bounds, scope.states]);
   const data = useMemo(
     () =>
       coverageRows
@@ -533,7 +724,7 @@ export function CoveragePremiumChart({
     }),
     { excelsiorUsd: 0, oleUsd: 0, brokerageUsd: 0, visiblePremiumUsd: 0 },
   );
-  const chartHeight = Math.max(300, data.length * 42 + 36);
+  const chartHeight = Math.max(140, data.length * 42 + 42);
   const activeRecipients = COVERAGE_RECIPIENTS.filter(
     (recipient) => visibleRecipients[recipient.id],
   );
@@ -554,120 +745,131 @@ export function CoveragePremiumChart({
   return (
     <AnalyticsCard
       title="Prêmio gerado por cobertura"
-      subtitle="Composição das coberturas ativas: prêmio direto para a Excelsior, demais componentes para a Olé e corretagem recebida para repasse."
-      actions={
-        <span className="rounded-full border border-border bg-surface-2 px-2.5 py-1 font-mono text-[10px] text-muted-foreground">
-          Total visível · {formatUSD(totals.visiblePremiumUsd, { maximumFractionDigits: 2 })}
-        </span>
-      }
+      subtitle="Prêmio contratado na carteira atual. O período limita o mês de emissão, e a situação é a da posição atual."
+      actions={<ContractScopeFilter {...scope} period={periodControl} />}
     >
-      <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-border/70 bg-surface-2/35 p-3">
-        <div
-          role="group"
-          aria-label="Filtrar destinatários do prêmio"
-          className="flex flex-wrap items-center gap-2"
-        >
-          <span className="mr-1 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-            Mostrar
-          </span>
-          {COVERAGE_RECIPIENTS.map((recipient) => (
-            <button
-              key={recipient.id}
-              type="button"
-              aria-pressed={visibleRecipients[recipient.id]}
-              onClick={() => toggleRecipient(recipient.id)}
-              className={cn(
-                "inline-flex h-8 items-center gap-2 rounded-lg border px-2.5 text-[10.5px] font-medium transition",
-                visibleRecipients[recipient.id]
-                  ? "border-border bg-surface text-foreground shadow-sm"
-                  : "border-transparent bg-transparent text-muted-foreground opacity-55 hover:opacity-100",
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className="h-2.5 w-2.5 rounded-full"
-                style={{ backgroundColor: recipient.color }}
-              />
-              {recipient.label}
-            </button>
-          ))}
-        </div>
-        <div className="grid gap-2 sm:grid-cols-3">
-          {COVERAGE_RECIPIENTS.map((recipient) => (
-            <CoverageRecipientSummary
-              key={recipient.id}
-              label={recipient.label}
-              description={recipient.description}
-              color={recipient.color}
-              value={totals[recipient.dataKey]}
-              active={visibleRecipients[recipient.id]}
-            />
-          ))}
-        </div>
-      </div>
-      {data.length === 0 ? (
-        <EmptyChart text="Sem valores para os destinatários selecionados neste período." />
+      {scope.states.length === 0 ? (
+        <EmptyChart text={noContractSelection} />
+      ) : coverageRows.length === 0 ? (
+        <EmptyChart text="Sem prêmio contratado em USD no escopo selecionado." />
       ) : (
-        <div className="max-h-[620px] min-w-0 overflow-y-auto pr-1">
-          <div className="w-full min-w-0" style={{ height: chartHeight }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={data}
-                layout="vertical"
-                margin={{ top: 8, right: 24, left: 8, bottom: 8 }}
-              >
-                <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" horizontal={false} />
-                <XAxis
-                  {...chartXAxisProps}
-                  type="number"
-                  tickFormatter={(value) => `$${formatCompact(Number(value))}`}
-                />
-                <YAxis
-                  {...chartYAxisProps}
-                  type="category"
-                  dataKey="displayName"
-                  width={156}
-                  allowDecimals={undefined}
-                />
-                <Tooltip
-                  {...tooltipProps}
-                  cursor={{ fill: "var(--accent)", opacity: 0.35 }}
-                  content={<CoveragePremiumTooltip visibleRecipients={visibleRecipients} />}
-                />
-                {visibleRecipients.excelsior ? (
-                  <Bar
-                    dataKey="excelsiorUsd"
-                    name="Excelsior"
-                    stackId="coverage-premium"
-                    fill="var(--primary)"
-                    radius={barRadius("excelsior")}
-                    maxBarSize={26}
+        <>
+          <p aria-live="polite" className="mb-3 text-xs text-muted-foreground">
+            Total visível · {formatUSD(totals.visiblePremiumUsd, { maximumFractionDigits: 2 })}
+          </p>
+          <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-border/70 bg-surface-2/35 p-3">
+            <div
+              role="group"
+              aria-label="Filtrar destinatários do prêmio"
+              className="flex flex-wrap items-center gap-2"
+            >
+              <span className="mr-1 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                Mostrar
+              </span>
+              {COVERAGE_RECIPIENTS.map((recipient) => (
+                <button
+                  key={recipient.id}
+                  type="button"
+                  aria-pressed={visibleRecipients[recipient.id]}
+                  onClick={() => toggleRecipient(recipient.id)}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-2 rounded-lg border px-2.5 text-[10.5px] font-medium transition",
+                    visibleRecipients[recipient.id]
+                      ? "border-border bg-surface text-foreground shadow-sm"
+                      : "border-transparent bg-transparent text-muted-foreground opacity-55 hover:opacity-100",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: recipient.color }}
                   />
-                ) : null}
-                {visibleRecipients.ole ? (
-                  <Bar
-                    dataKey="oleUsd"
-                    name="Olé"
-                    stackId="coverage-premium"
-                    fill="var(--success)"
-                    radius={barRadius("ole")}
-                    maxBarSize={26}
-                  />
-                ) : null}
-                {visibleRecipients.brokerage ? (
-                  <Bar
-                    dataKey="brokerageUsd"
-                    name="Corretagem para repasse"
-                    stackId="coverage-premium"
-                    fill="var(--warning)"
-                    radius={barRadius("brokerage")}
-                    maxBarSize={26}
-                  />
-                ) : null}
-              </BarChart>
-            </ResponsiveContainer>
+                  {recipient.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {COVERAGE_RECIPIENTS.map((recipient) => (
+                <CoverageRecipientSummary
+                  key={recipient.id}
+                  label={recipient.label}
+                  description={recipient.description}
+                  color={recipient.color}
+                  value={totals[recipient.dataKey]}
+                  active={visibleRecipients[recipient.id]}
+                />
+              ))}
+            </div>
           </div>
-        </div>
+          {data.length === 0 ? (
+            <EmptyChart text="Sem valores para os destinatários selecionados neste período." />
+          ) : (
+            <div className="max-h-[620px] min-w-0 overflow-y-auto pr-1">
+              <div className="w-full min-w-0" style={{ height: chartHeight }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={data}
+                    layout="vertical"
+                    margin={{ top: 8, right: 24, left: 8, bottom: 8 }}
+                  >
+                    <CartesianGrid
+                      stroke="var(--border)"
+                      strokeDasharray="3 3"
+                      horizontal={false}
+                    />
+                    <XAxis
+                      {...chartXAxisProps}
+                      type="number"
+                      tickFormatter={(value) => `$${formatCompact(Number(value))}`}
+                    />
+                    <YAxis
+                      {...chartYAxisProps}
+                      type="category"
+                      dataKey="displayName"
+                      width={mobile ? 105 : 156}
+                      allowDecimals={undefined}
+                    />
+                    <Tooltip
+                      {...tooltipProps}
+                      cursor={{ fill: "var(--accent)", opacity: 0.35 }}
+                      content={<CoveragePremiumTooltip visibleRecipients={visibleRecipients} />}
+                    />
+                    {visibleRecipients.excelsior ? (
+                      <Bar
+                        dataKey="excelsiorUsd"
+                        name="Excelsior"
+                        stackId="coverage-premium"
+                        fill="var(--primary)"
+                        radius={barRadius("excelsior")}
+                        maxBarSize={26}
+                      />
+                    ) : null}
+                    {visibleRecipients.ole ? (
+                      <Bar
+                        dataKey="oleUsd"
+                        name="Olé"
+                        stackId="coverage-premium"
+                        fill="var(--success)"
+                        radius={barRadius("ole")}
+                        maxBarSize={26}
+                      />
+                    ) : null}
+                    {visibleRecipients.brokerage ? (
+                      <Bar
+                        dataKey="brokerageUsd"
+                        name="Corretagem para repasse"
+                        stackId="coverage-premium"
+                        fill="var(--warning)"
+                        radius={barRadius("brokerage")}
+                        maxBarSize={26}
+                      />
+                    ) : null}
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </AnalyticsCard>
   );
@@ -859,11 +1061,13 @@ export function RecurrencePanel({
   month,
   onMonthChange,
   loading,
+  monthControl,
 }: {
   recurrence: RecurrenceKpi | null;
   month: string;
   onMonthChange?: (month: string) => void;
   loading?: boolean;
+  monthControl?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const rows = useMemo(() => {
@@ -889,16 +1093,18 @@ export function RecurrencePanel({
       title="Reincidências por tipo de erro"
       subtitle="Visão mensal dos erros conhecidos. Persistências da mesma ocorrência dentro do mês são contadas uma única vez."
       actions={
-        <label className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-          Mês
-          <input
-            type="month"
-            value={month}
-            onChange={(event) => onMonthChange?.(event.target.value)}
-            disabled={!onMonthChange}
-            className="h-8 rounded-lg border border-border bg-surface-2 px-2 font-mono text-[11px] text-foreground outline-none focus:border-primary disabled:opacity-70"
-          />
-        </label>
+        monthControl ?? (
+          <label className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+            Mês
+            <input
+              type="month"
+              value={month}
+              onChange={(event) => onMonthChange?.(event.target.value)}
+              disabled={!onMonthChange}
+              className="h-8 rounded-lg border border-border bg-surface-2 px-2 font-mono text-[11px] text-foreground outline-none focus:border-primary disabled:opacity-70"
+            />
+          </label>
+        )
       }
     >
       <div className="grid gap-3 sm:grid-cols-3">
@@ -979,6 +1185,7 @@ export function CorrectionHistogram({
       sum + policy.correctionMonths.filter((month) => monthInRange(month, bounds)).length,
     0,
   );
+  const layout = countChartLayout(data.map(({ count }) => count));
 
   return (
     <AnalyticsCard
@@ -993,18 +1200,24 @@ export function CorrectionHistogram({
       {data.length === 0 ? (
         <EmptyChart text="Sem apólices para compor o histograma." />
       ) : (
-        <div className="h-[300px] w-full min-w-0 sm:h-[340px]">
+        <div className="w-full min-w-0" style={{ height: layout.height }}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data} margin={{ top: 28, right: 16, left: 0, bottom: 8 }}>
               <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
               <XAxis {...chartXAxisProps} dataKey="label" />
-              <YAxis {...chartYAxisProps} />
+              <YAxis {...chartYAxisProps} ticks={layout.ticks} domain={layout.domain} />
               <Tooltip
                 {...tooltipProps}
                 formatter={(value) => [formatInt(Number(value)), "Apólices"]}
                 labelFormatter={(label) => `${label} correção(ões)`}
               />
-              <Bar dataKey="count" name="Apólices" fill="var(--primary)" radius={[6, 6, 0, 0]}>
+              <Bar
+                dataKey="count"
+                name="Apólices"
+                fill="var(--primary)"
+                radius={[6, 6, 0, 0]}
+                maxBarSize={layout.maxBarSize}
+              >
                 <LabelList
                   dataKey="count"
                   position="top"
@@ -1170,6 +1383,67 @@ export function IssuancesChart({
           </ResponsiveContainer>
         </div>
       )}
+    </AnalyticsCard>
+  );
+}
+
+function BeneficiaryRelationsChart({
+  aggregates,
+  ...selection
+}: { aggregates: AnalyticsAggregates } & ContractScopeProps) {
+  const scope = useContractScope("beneficiaries", selection);
+  return (
+    <AnalyticsCard
+      title="Relações de beneficiários"
+      actions={<ContractScopeFilter {...scope} />}
+    >
+      <BeneficiaryRelationsPanel
+        aggregates={aggregates.beneficiaryRelationsByState}
+        capital={aggregates.beneficiaryCapitalByState}
+        referenceDate={aggregates.financialHealth.referenceDate}
+        states={scope.states}
+      />
+    </AnalyticsCard>
+  );
+}
+
+function ProfessionsChart({
+  aggregates, bounds, periodControl, ...selection
+}: { aggregates: AnalyticsAggregates; bounds: AnalyticsRangeBounds; periodControl?: PanelPeriodControl } & ContractScopeProps) {
+  const scope = useContractScope("professions", selection);
+  const actions = (
+    <div className="flex flex-wrap gap-2">
+      <ContractScopeFilter {...scope} />
+      {periodControl && <PeriodFilter period={periodControl} />}
+    </div>
+  );
+  return (
+    <AnalyticsCard
+      title="Distribuição de profissões"
+      subtitle="Uma ocupação por segurado no recorte da carteira atual."
+      actions={actions}
+      className="shadow-none"
+    >
+      {aggregates.portfolioProfile
+        ? <PortfolioProfessionsPanel profile={aggregates.portfolioProfile} states={scope.states} settingsKey={scope.settingsKey} bounds={bounds} thresholdDays={aggregates.financialHealth.thresholdDays} />
+        : <EmptyChart text="Perfil profissional ainda indisponível." />}
+    </AnalyticsCard>
+  );
+}
+
+function GeographyChart({ aggregates, ...selection }: { aggregates: AnalyticsAggregates } & ContractScopeProps) {
+  const scope = useContractScope("geography", selection);
+  return (
+    <AnalyticsCard title="Inteligência Geográfica" actions={<ContractScopeFilter {...scope} />} className="shadow-none">
+      <Suspense fallback={<EmptyChart text="Carregando mapa…" />}>
+        <GeographicIntelligence
+          aggregates={aggregates.geography}
+          contractStates={scope.states}
+          portfolioCount={aggregates.geography?.referenceDate === aggregates.financialHealth.referenceDate
+            ? scopePortfolioStatus(aggregates.portfolioStatus, scope.states).totalPolicies
+            : null}
+        />
+      </Suspense>
     </AnalyticsCard>
   );
 }
@@ -1395,6 +1669,11 @@ export function AnalyticsChartView({
   onRecurrenceMonthChange,
   bounds,
   loadingRecurrence,
+  periodControl,
+  monthControl,
+  paymentTimeOptions,
+  onPaymentTimeOptionsChange,
+  ...contractScope
 }: {
   id: AnalyticsChartId;
   aggregates: AnalyticsAggregates;
@@ -1403,30 +1682,169 @@ export function AnalyticsChartView({
   onRecurrenceMonthChange?: (month: string) => void;
   bounds: AnalyticsRangeBounds;
   loadingRecurrence?: boolean;
-}) {
+  periodControl?: PanelPeriodControl;
+  monthControl?: ReactNode;
+  paymentTimeOptions?: PaymentTimeOptions;
+  onPaymentTimeOptionsChange?: (options: PaymentTimeOptions) => void;
+} & ContractScopeProps) {
   switch (id) {
     case "portfolioStatus":
-      return <PortfolioStatusPanel aggregates={aggregates} />;
+      return <PortfolioStatusPanel aggregates={aggregates} {...contractScope} />;
     case "ageDistribution":
-      return <PolicyAgeHistogram aggregates={aggregates} />;
+      return <PolicyAgeHistogram aggregates={aggregates} {...contractScope} />;
+    case "professions":
+      return <ProfessionsChart aggregates={aggregates} bounds={bounds} periodControl={periodControl} {...contractScope} />;
+    case "beneficiaries":
+      return <BeneficiaryRelationsChart aggregates={aggregates} {...contractScope} />;
+    case "geography":
+      return <GeographyChart aggregates={aggregates} {...contractScope} />;
     case "coveragePremium":
-      return <CoveragePremiumChart aggregates={aggregates} bounds={bounds} />;
+      return (
+        <CoveragePremiumChart
+          aggregates={aggregates}
+          bounds={bounds}
+          periodControl={periodControl}
+          {...contractScope}
+        />
+      );
+    case "portfolioHistory":
+    case "delinquencyHistory":
+      return (
+        <AnalyticsCard
+          title={id === "portfolioHistory" ? "Evolução da carteira ativa" : "Evolução da inadimplência"}
+          className="shadow-none"
+        >
+          <PortfolioHistoryPanel delinquency={id === "delinquencyHistory"} bounds={bounds} />
+        </AnalyticsCard>
+      );
     case "financialHealth":
       return <FinancialHealthPanel aggregates={aggregates} />;
+    case "ltv": {
+      const payments = aggregates.financialEvidence?.insuredPayments;
+      return <AnalyticsCard title="LTV dos segurados" subtitle="Prêmio bruto acumulado efetivamente pago em USD.">
+        {payments ? <InsuredLtvContent ltv={payments.ltv} /> : <EmptyChart text="LTV indisponível." />}
+      </AnalyticsCard>;
+    }
+    case "retention":
+      return <AnalyticsCard title="Retenção, cancelamentos e churn" subtitle="Risco atual do vínculo por segurado.">
+        {aggregates.insuredRisk ? <InsuredRiskContent risk={aggregates.insuredRisk} referenceDate={aggregates.financialHealth.referenceDate} /> : <EmptyChart text="Risco de vínculo indisponível." />}
+      </AnalyticsCard>;
+    case "cohorts": {
+      const payments = aggregates.financialEvidence?.insuredPayments;
+      return <AnalyticsCard title="Coortes de aquisição" subtitle="Primeiro pagamento conciliado no histórico disponível."
+        actions={periodControl && <PeriodFilter period={periodControl} />}>
+        {payments ? <InsuredCohortsContent acquisitions={payments.acquisitions} referenceDate={aggregates.financialHealth.referenceDate} {...bounds} /> : <EmptyChart text="Coortes indisponíveis." />}
+      </AnalyticsCard>;
+    }
+    case "collection":
+    case "collectionAging":
+      return <DocumentaryCollectionChart id={id} aggregates={aggregates} bounds={bounds} />;
+    case "paymentTime":
+      return <PaymentTimeChart aggregates={aggregates} bounds={bounds} periodControl={periodControl}
+        options={paymentTimeOptions ?? normalizePaymentTimeOptions(null)} onChange={onPaymentTimeOptionsChange} />;
+    case "cashForecast":
+      return (
+        <AnalyticsCard
+          title="Previsão e recebimentos"
+          subtitle="Acompanhe o fechamento projetado e o caixa confirmado, em USD."
+          className="shadow-none"
+          actions={aggregates.receiptCaptureAvailable &&
+            !aggregates.receiptComparison?.some(({ month, initial }) =>
+              initial && month === aggregates.financialEvidence?.asOf.slice(0, 7),
+            ) && <ReceiptForecastCaptureAction />}
+        >
+          {aggregates.receiptComparison && aggregates.financialEvidence && (
+            <ReceiptComparisonPanel rows={aggregates.receiptComparison} referenceDate={aggregates.financialEvidence.asOf} />
+          )}
+          {aggregates.financialEvidence ? (
+            <details className="analytics-forecast-details">
+              <summary>Recebimentos e previsão por vencimento</summary>
+              <FinancialEvidencePanel data={aggregates.financialEvidence} bounds={bounds} />
+            </details>
+          ) : <EmptyChart text="Conciliação ainda indisponível." />}
+        </AnalyticsCard>
+      );
     case "repasse":
       return <RepasseChart aggregates={aggregates} bounds={bounds} />;
     case "recurrence":
+      if (aggregates.observedIssuances) {
+        const [year, month] = recurrenceMonth.split("-").map(Number);
+        const monthly = {
+          from: `${recurrenceMonth}-01`,
+          to: new Date(Date.UTC(year!, month!, 0)).toISOString().slice(0, 10),
+        };
+        const monthAction = monthControl ?? (onRecurrenceMonthChange && (
+          <label className="grid gap-2 text-xs font-medium">
+            Mês da auditoria
+            <input className="min-h-11 rounded-md border border-border bg-surface px-2"
+              type="month" value={recurrenceMonth}
+              onChange={(event) => event.target.value && onRecurrenceMonthChange(event.target.value)} />
+          </label>
+        ));
+        return <AnalyticsCard title="Reincidências por tipo de erro" actions={monthAction} className="shadow-none">
+          <OperationalRecurrencePanel bounds={monthly} />
+        </AnalyticsCard>;
+      }
       return (
         <RecurrencePanel
           recurrence={recurrence}
           month={recurrenceMonth}
           onMonthChange={onRecurrenceMonthChange}
           loading={loadingRecurrence}
+          monthControl={monthControl}
         />
       );
+    case "inconsistencyRate":
+      return <AnalyticsCard title="Taxa de Inconsistências" className="shadow-none">
+        <InconsistencyRatePanel bounds={bounds} />
+      </AnalyticsCard>;
     case "corrections":
-      return <CorrectionHistogram aggregates={aggregates} bounds={bounds} />;
+      return aggregates.observedIssuances
+        ? <AnalyticsCard title="Endossos de correção por apólice" className="shadow-none"><OperationalCorrectionHistogram aggregates={aggregates} bounds={bounds} /></AnalyticsCard>
+        : <CorrectionHistogram aggregates={aggregates} bounds={bounds} />;
     case "issuances":
-      return <IssuancesChart aggregates={aggregates} bounds={bounds} />;
+      return aggregates.observedIssuances
+        ? <AnalyticsCard title="Emissões por mês e por tipo" className="shadow-none"><OperationalIssuanceChart aggregates={aggregates} bounds={bounds} /></AnalyticsCard>
+        : <IssuancesChart aggregates={aggregates} bounds={bounds} />;
   }
+}
+
+function PaymentTimeChart({ aggregates, bounds, periodControl, options, onChange }: {
+  aggregates: AnalyticsAggregates;
+  bounds: AnalyticsRangeBounds;
+  periodControl?: PanelPeriodControl;
+  options: PaymentTimeOptions;
+  onChange?: (options: PaymentTimeOptions) => void;
+}) {
+  const [perspective, cadence] = paymentTimeScope(options);
+  const periodLabel = periodControl ? formatPanelPeriod(periodControl.value, periodControl.own) : null;
+  const scope = [perspective, cadence, ...(periodLabel ? [periodLabel] : [])];
+  const series = aggregates.financialEvidence?.paymentTime;
+  const { from, to } = bounds;
+  const data = useMemo(() => derivePaymentTime(series ?? {
+    asOf: aggregates.financialHealth.referenceDate, days: [], undated: [],
+  }, { ...options, from, to }), [series, aggregates.financialHealth.referenceDate, options, from, to]);
+
+  return <AnalyticsCard title="Tempo médio para pagamento" subtitle="Da emissão comprovada à quitação, em dias."
+    actions={<ContextualFilters label="Filtros do TMP" summary={scope.join(" · ")}>
+      <label className="grid min-w-0 gap-2 text-sm font-medium">
+        Perspectiva
+        <select value={options.perspective} className="min-h-11 w-full rounded-md border border-border bg-surface px-2 text-sm"
+          onChange={event => onChange?.(normalizePaymentTimeOptions({ ...options, perspective: event.currentTarget.value }))}>
+          {Object.entries(PAYMENT_TIME_PERSPECTIVES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
+      <label className="grid min-w-0 gap-2 text-sm font-medium">
+        Periodicidade do seguro
+        <select value={options.cadence} className="min-h-11 w-full rounded-md border border-border bg-surface px-2 text-sm"
+          onChange={event => onChange?.(normalizePaymentTimeOptions({ ...options, cadence: event.currentTarget.value }))}>
+          {Object.entries(PAYMENT_TIME_CADENCES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
+      {periodControl && <PanelPeriodFields period={periodControl} />}
+      <button type="button" className="min-h-11 text-xs font-medium text-primary"
+        onClick={() => onChange?.(normalizePaymentTimeOptions(null))}>Restaurar perspectiva e periodicidade</button>
+    </ContextualFilters>}>
+    <PaymentTimePanel data={data} scope={scope} />
+  </AnalyticsCard>;
 }

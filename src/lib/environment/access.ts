@@ -23,7 +23,7 @@ export const OPERATIONAL_TABLES = new Set([
 ]);
 const IDENTITY_TABLES = new Set(["profiles", "user_roles", "user_invites"]);
 
-/** Deliberate boundary: exposes only known tables and one operational RPC, never schema().
+/** Deliberate boundary: exposes only known tables and approved operational RPCs, never schema().
  * Public generated row signatures are also valid for the structurally matching homolog tables.
  */
 export function createScopedAccess(
@@ -54,7 +54,8 @@ export function createScopedAccess(
     rpc(name: string, args?: Record<string, unknown>) {
       // Explicitly reviewed operational RPCs. Each resolves inside the
       // registered run's schema, never from callback/query body hints.
-      if (name !== "claim_billing_sync_fallbacks" && name !== "commit_audit_callback")
+      if (name !== "claim_billing_sync_fallbacks" && name !== "commit_audit_callback" &&
+          name !== "reconcile_original_emission")
         throw new Error("RPC fora do escopo autorizado.");
       return client.schema(context().schema as "public").rpc(name, args);
     },
