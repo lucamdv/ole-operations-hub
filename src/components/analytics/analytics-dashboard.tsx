@@ -32,6 +32,8 @@ import {
 } from "@/lib/analytics/period-preferences";
 import type { AnalyticsAggregates } from "@/lib/analytics.functions";
 import { useAnalyticsLayout } from "@/hooks/use-analytics-layout";
+import { usePaymentTimeOptions } from "@/hooks/use-payment-time-options";
+import { paymentTimeScope } from "@/lib/analytics/payment-time";
 import { formatInt } from "@/lib/format";
 import type { RecurrenceKpi } from "@/lib/kpis/derive";
 import { cn } from "@/lib/utils";
@@ -79,6 +81,7 @@ export function AnalyticsDashboard({
 }) {
   const [tab, setTab] = useState<AnalyticsTab>("overview");
   const { layout, setLayout } = useAnalyticsLayout();
+  const { options: paymentTimeOptions, setOptions: setPaymentTimeOptions } = usePaymentTimeOptions();
   const [view, setView] = useState<{
     ids: AnalyticsChartId[];
     index: number;
@@ -189,7 +192,8 @@ export function AnalyticsDashboard({
 
   function scopeLabel(id: AnalyticsChartId) {
     if (supportsPeriodOverride(id)) {
-      return `${periodLabels[ANALYTICS_MODULES[id].period]} · ${formatRangeBadge(panelRange(periods, id)) ?? "Todo o período"}`;
+      const label = `${periodLabels[ANALYTICS_MODULES[id].period]} · ${formatRangeBadge(panelRange(periods, id)) ?? "Todo o período"}`;
+      return id === "paymentTime" ? [...paymentTimeScope(paymentTimeOptions), label].join(" · ") : label;
     }
     if (ANALYTICS_MODULES[id].period === "auditMonth")
       return `Mês da auditoria · ${recurrenceMonth}`;
@@ -335,7 +339,7 @@ export function AnalyticsDashboard({
                 .map((id) => {
                   const definition = ANALYTICS_MODULES[id];
                   const period = supportsPeriodOverride(id) ? periodControl(id) : undefined;
-                  const externalPeriod = period && !definition.contract ? period : undefined;
+                  const externalPeriod = period && !definition.contract && id !== "paymentTime" ? period : undefined;
                   const current = focusedId === id;
                   const title = ANALYTICS_CATALOG.find((item) => item.id === id)!.title;
                   return (
@@ -429,6 +433,8 @@ export function AnalyticsDashboard({
                         loadingRecurrence={loadingRecurrence}
                         bounds={resolveRange(period?.value ?? periods.global)}
                         periodControl={period}
+                        paymentTimeOptions={id === "paymentTime" ? paymentTimeOptions : undefined}
+                        onPaymentTimeOptionsChange={id === "paymentTime" ? setPaymentTimeOptions : undefined}
                         monthControl={
                           definition.period === "auditMonth" ? (
                             <ContextualFilters

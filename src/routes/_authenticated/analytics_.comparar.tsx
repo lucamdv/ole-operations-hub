@@ -41,7 +41,8 @@ import {
   snapshotComparisonScopes,
   type ComparisonChartState,
 } from "@/lib/analytics/comparison-views";
-import { formatRangeBadge, resolveRange } from "@/lib/analytics/date-filter";
+import { DEFAULT_RANGE, formatRangeBadge, resolveRange } from "@/lib/analytics/date-filter";
+import { normalizePaymentTimeOptions, paymentTimeScope } from "@/lib/analytics/payment-time";
 import { fortalezaDateKey } from "@/lib/kpis/derive";
 
 interface ComparisonSearch {
@@ -285,7 +286,10 @@ function ComparisonPage() {
             const bounds = resolveRange(chart.range);
             const showsPeriod = supportsPeriodOverride(chart.id);
             const instance = chart.instanceKey ?? chart.id;
-            const scope = showsPeriod ? (formatRangeBadge(chart.range) ?? "Todo o período") : null;
+            const periodLabel = formatRangeBadge(chart.range) ?? "Todo o período";
+            const paymentTimeOptions = chart.id === "paymentTime" ? normalizePaymentTimeOptions(chart.paymentTimeOptions) : undefined;
+            const scope = paymentTimeOptions ? [...paymentTimeScope(paymentTimeOptions), periodLabel].join(" · ")
+              : showsPeriod ? periodLabel : null;
             const hasContractScope = ANALYTICS_MODULES[chart.id].contract !== null;
             const hasPeer = charts.some((other, peer) => peer !== index && other.id === chart.id);
             const findPanel = () =>
@@ -361,7 +365,7 @@ function ComparisonPage() {
                     </button>
                   </div>
                   <div className="flex w-full flex-col gap-2 border-t border-border/60 pt-2 lg:flex-row lg:items-center lg:justify-between">
-                    {showsPeriod && (
+                    {showsPeriod && !paymentTimeOptions && (
                       <DateRangeFilter
                         value={chart.range}
                         onChange={(range) => {
@@ -408,6 +412,13 @@ function ComparisonPage() {
                       onRecurrenceMonthChange={setRecurrenceMonth}
                       bounds={bounds}
                       loadingRecurrence={operationQuery.isFetching}
+                      paymentTimeOptions={paymentTimeOptions}
+                      onPaymentTimeOptionsChange={paymentTimeOptions ? paymentTimeOptions => updateChart(index, { paymentTimeOptions }) : undefined}
+                      periodControl={paymentTimeOptions ? {
+                        label: "Período de quitação", value: chart.range, own: false,
+                        onChange: range => updateChart(index, { range }),
+                        onReset: () => updateChart(index, { range: { ...DEFAULT_RANGE } }),
+                      } : undefined}
                       contractStates={chart.contractStates}
                       onContractStatesChange={(contractStates) =>
                         updateChart(index, { contractStates })

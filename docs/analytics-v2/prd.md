@@ -2,7 +2,7 @@
 
 O Analytics serve à leitura executiva e à investigação financeira, operacional e contratual. A Visão Geral reúne os KPIs autorizados. Financeiro, Carteira e Operacional exibem seus módulos, com filtros contextuais e comparações na mesma interface do Cockpit.
 
-O catálogo reúne **19 módulos ativos**, sendo sete financeiros, oito de carteira e quatro operacionais. Repasses Excelsior integra o Financeiro e permanece protegido. A DP-02 foi revogada e CAC saiu do escopo. A DP-01 define LTV como prêmio bruto acumulado efetivamente pago em USD pelo segurado, considerando suas apólices e as transferências já reconciliadas.
+O catálogo reúne **20 módulos ativos**, sendo oito financeiros, oito de carteira e quatro operacionais. O [Tempo médio para pagamento](tempo-medio-pagamento.md) fica junto ao Funil de Cobrança e oferece as perspectivas Geral, Aquisição e Recorrência. Repasses Excelsior integra o Financeiro e permanece protegido. A DP-02 foi revogada e CAC saiu do escopo. A DP-01 define LTV como prêmio bruto acumulado efetivamente pago em USD pelo segurado, considerando suas apólices e as transferências já reconciliadas.
 
 A aquisição é o primeiro pagamento efetivo comprovado do segurado. A data de emissão original é um evento documental independente. O CPF normalizado e válido identifica o segurado no backend, após a elegibilidade das apólices. A interface, as exportações e os logs analíticos recebem apenas os agregados autorizados. CPF ausente ou inválido gera lacuna de cobertura.
 

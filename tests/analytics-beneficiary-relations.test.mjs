@@ -209,6 +209,6 @@ test("usa o painel comum para catálogo, DP-22, comparação e exportação", as
   assert.match(panel, /summary\.policies/);
   assert.match(panel, /Capital segurado por parentesco/);
   assert.match(comparison, /const showsPeriod = supportsPeriodOverride\(chart\.id\)/);
-  assert.match(comparison, /showsPeriod && \(\s*<DateRangeFilter/);
+  assert.match(comparison, /showsPeriod && !paymentTimeOptions && \(\s*<DateRangeFilter/);
   assert.match(comparison, /showsPeriod && \(\s*<div[^>]+>\s*\{formatRangeBadge/);
 });

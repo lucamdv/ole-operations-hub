@@ -7,6 +7,7 @@ import {
 } from "./contract-scope.ts";
 import { DEFAULT_RANGE, type DateRangeState } from "./date-filter.ts";
 import { ANALYTICS_MODULES, type AnalyticsChartId } from "./module-config.ts";
+import type { PaymentTimeOptions } from "./payment-time.ts";
 
 export interface ComparisonChartState {
   id: AnalyticsChartId;
@@ -14,6 +15,7 @@ export interface ComparisonChartState {
   range: DateRangeState;
   zoom: number;
   contractStates?: PortfolioState[];
+  paymentTimeOptions?: PaymentTimeOptions;
 }
 
 export interface SavedComparisonView {

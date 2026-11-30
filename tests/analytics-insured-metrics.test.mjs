@@ -96,12 +96,13 @@ test("apólices elegíveis são filtradas antes de deduplicar o perfil", async (
   assert.equal(deriveScopedInsuredProfile(policies, "2026-11-28", { ...selection, states: [] }).insuredCount, 0);
 });
 
-test("catálogo ativo mantém 19 módulos e a configuração anterior de saúde disponível", async () => {
+test("catálogo ativo mantém 20 módulos e a configuração anterior de saúde disponível", async () => {
   const { ANALYTICS_CHART_IDS, ANALYTICS_MODULES } = await import("../src/lib/analytics/module-config.ts");
   const titlesByArea = Object.fromEntries(["financial", "portfolio", "operational"].map(area => [
     area, ANALYTICS_CHART_IDS.filter(id => ANALYTICS_MODULES[id].tab === area).length,
   ]));
-  assert.deepEqual(titlesByArea, { financial: 7, portfolio: 8, operational: 4 });
+  assert.deepEqual(titlesByArea, { financial: 8, portfolio: 8, operational: 4 });
+  assert.deepEqual(ANALYTICS_MODULES.paymentTime, { tab: "financial", contract: null, period: "settlement", width: "half" });
   assert.ok(ANALYTICS_CHART_IDS.includes("repasse"));
   assert.equal(ANALYTICS_MODULES.financialHealth.tab, "financial");
 });

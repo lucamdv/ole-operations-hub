@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildFinancialReadModel } from "../src/lib/analytics/financial-read-model.ts";
 import * as forecastStore from "../src/lib/analytics/receipt-forecast-store.server.ts";
+import { derivePaymentTime } from "../src/lib/analytics/payment-time.ts";
 
 const policy = "123456789012345678901234000000";
 const principal = (cents = 100) => ({
@@ -58,6 +59,29 @@ const options = {
   policyStatuses: new Map([[policy, "PAGA"]]),
 };
 const policies = [{ numero_apolice: policy, proposta: principal() }];
+
+test("TMP consome a mesma transferência conciliada e preserva emissão e quitação da obrigação de origem", () => {
+  const original = { numero_apolice: policy, numero_endosso: "000000", proposta: principal(),
+    data_emissao_original: "2026-10-30T18:30:00Z" };
+  const invoice = { numero_apolice: policy, numero_endosso: "000001", proposta: { endosso_A: {
+    data_emissao: "2026-11-01T08:00:00Z", proposta_endosso_A: {
+      descricao_motivo_endosso: "Fatura mensal [2026-11-01] até [2026-12-01]", proposta: principal(),
+    },
+  } } };
+  const endo = [original, invoice, cancellation("000002", "000001"), replacement("000003", "000001")];
+  const rows = [billing("000000", "Total", "2026-10-31T18:30:00Z", { data_vencimento: "2026-10-20" }),
+    billing("000001", "Total", "2026-11-02T08:00:00Z"),
+    billing("000003", "Total", "2026-11-05T18:30:00Z"),
+    billing("000004", "Aberta", null)];
+  const result = buildFinancialReadModel(policies, endo, rows, options);
+  assert.equal(result.receipts.days.reduce((sum, day) => sum + day.payments, 0), 2);
+  const tmp = derivePaymentTime(result.paymentTime, { cadence: "monthly" });
+  assert.equal(tmp.summary.analyzed, 2);
+  assert.equal(tmp.summary.meanDays, 1);
+  assert.equal(tmp.summary.excluded, 0);
+  assert.equal(derivePaymentTime(result.paymentTime, { perspective: "recurring" }).summary.meanDays, 1);
+  assert.doesNotMatch(JSON.stringify(result.paymentTime), /billing-|123456789012345678901234|2026-11-02T/);
+});
 
 test("C revisado com emissão posterior à sucessora preserva a baixa original sem identificador financeiro", () => {
   const successor = replacement("000001", "000000");
@@ -550,11 +574,13 @@ test("confirmação documental privada conserva as duas cadeias na forma de G31"
   const result = buildFinancialReadModel(
     policies,
     [
+      { numero_apolice: policy, numero_endosso: "000000", proposta: principal(),
+        data_emissao_original: "2026-11-03T13:00:00Z" },
       {
         numero_apolice: policy,
         numero_endosso: "000001",
         proposta: {
-          endosso_A: { proposta_endosso_A: { proposta: principal() } },
+          endosso_A: { data_emissao: "2026-11-02T13:00:00Z", proposta_endosso_A: { proposta: principal() } },
         },
       },
       cancellation("000002", "000000"),
@@ -572,6 +598,10 @@ test("confirmação documental privada conserva as duas cadeias na forma de G31"
   );
   assert.equal(result.source.verifiedLinks, 2);
   assert.equal(result.receipts.accumulatedUsdCents, 20000);
+  const tmp = derivePaymentTime(result.paymentTime);
+  assert.equal(tmp.summary.analyzed, 2);
+  assert.equal(tmp.summary.meanDays, 3);
+  assert.equal(derivePaymentTime(result.paymentTime, { perspective: "recurring" }).summary.meanDays, 4);
 });
 
 test("agenda e estimativa do prêmio avançam com evidência contratual mesmo com valor histórico em disputa", () => {

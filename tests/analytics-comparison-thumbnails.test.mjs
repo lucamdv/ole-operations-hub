@@ -5,6 +5,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import { buildPaymentTimeSeries } from "../src/lib/analytics/payment-time.ts";
 import { ANALYTICS_CHART_IDS } from "../src/lib/analytics/module-config.ts";
 
 const hooks = registerHooks({
@@ -63,7 +64,7 @@ const render = (id, aggregates = {}, props = {}) =>
   );
 
 test("cada módulo do catálogo tem miniatura sem controles ou elementos focáveis", () => {
-  assert.equal(ANALYTICS_CHART_IDS.length, 19);
+  assert.equal(ANALYTICS_CHART_IDS.length, 20);
   for (const id of ANALYTICS_CHART_IDS) {
     const html = render(id);
     assert.match(html, new RegExp(`data-thumbnail="${id}"`));
@@ -141,4 +142,22 @@ test("a previsão mantém as três séries acumuladas em degraus e suas cores", 
       new RegExp(`<path[^>]*d="M[^"]+H[^"]+V[^"]+"[^>]*stroke="var\\(--${color}\\)"`),
     );
   }
+});
+
+test("a miniatura do TMP reaproveita a série disponível e preserva os intervalos sem observação", () => {
+  const paymentTime = buildPaymentTimeSeries([
+    { policyId: "fixture-a", cadence: "monthly", originalIssuance: "2026-04-05T13:00:00.000000Z",
+      documentaryIssuance: null, settlement: "2026-04-06T13:00:00.000000Z",
+      settlementDay: "2026-04-06", verified: true },
+    { policyId: "fixture-b", cadence: "annual", originalIssuance: "2026-06-05T13:00:00.000000Z",
+      documentaryIssuance: null, settlement: "2026-06-07T13:00:00.000000Z",
+      settlementDay: "2026-06-07", verified: true },
+  ], "2026-06-30");
+  const html = render("paymentTime", { financialEvidence: { paymentTime } });
+  assert.match(html, /1,5 dias/);
+  assert.match(html, /Mediana/);
+  const [path] = html.match(/<path[^>]*stroke="var\(--primary\)"[^>]*>/) ?? [];
+  assert.match(path, /d="M[^"]+M/);
+  assert.doesNotMatch(path, /d="[^"]+L/);
+  assert.doesNotMatch(html, /Prévia ilustrativa/);
 });

@@ -1,6 +1,6 @@
 # Auditoria individual dos módulos
 
-Catálogo de 19 módulos ativos em `feat/analytics-v2`. A numeração mantém a referência histórica do PRD. CAC foi retirado pela DP-02. A tabela distingue capacidade de software, lacuna de evidência histórica e validação na interface. As referências de caso apontam para a suíte versionada. A homologação por sessão e as capturas da candidata são registradas separadamente.
+Catálogo de 20 módulos ativos em `feat/analytics-v2`. A numeração mantém a referência histórica do PRD. CAC foi retirado pela DP-02. A tabela distingue capacidade de software, lacuna de evidência histórica e validação na interface. As referências de caso apontam para a suíte versionada. A homologação por sessão e as capturas da candidata são registradas separadamente.
 
 Os 19 módulos tiveram abertura e enquadramento conferidos pelo navegador na sessão sintética admin, com uma captura por módulo em desktop e outra em mobile. Esses registros incluem estados vazios e perspectivas com dados. A [qualificação](qualificacao-candidata.md) registra os testes dos três papéis e os cenários executados sobre as ações compartilhadas.
 
@@ -25,6 +25,7 @@ Os 19 módulos tiveram abertura e enquadramento conferidos pelo navegador na ses
 | 18 | **Reincidência de Erros.** Histórico de ocorrências, tipos, categorias e exceções. | Ocorrências classificadas e base anterior, filtros, tabela. Caso `analytics-operational-audit`. | Validação integral depende da base auditada disponível. | Universo de ocorrências elegíveis por competência. | Implementado para dados observados. |
 | 19 | **Taxa de Inconsistências.** Denominador efetivamente auditado, cobertura e taxa ponderada. | Numerador e denominador, filtros e exportação. Caso `analytics-operational-audit`. | Resultados sem denominador ficam indisponíveis. | Unidades efetivamente auditadas e cobertura. | Implementado para dados observados. |
 | 20 | **Correções por Apólice.** Contagem por período, situação e faixa. | Histograma, contagem, faixa e situação atual identificada. Casos `analytics-operational-audit` e `analytics-exploration`. | Motivo estruturado e situação histórica indisponíveis para parte da fonte. | Histórico da alteração na data efetiva. | Implementação parcial. |
+| 21 | **[Tempo médio para pagamento](tempo-medio-pagamento.md).** Dias fracionários por quitação conciliada. | Média, mediana, mesmo dia, série por competência, filtros, cobertura, detalhe agregado e exportações. Casos `analytics-payment-time`, `analytics-financial-read-model` e `analytics-payment-time-panel`. | Aquisição parcial enquanto faltarem datas comprovadas. Cadência sem evidência integra Todas. | Conciliação existente e timestamps de emissão e quitação comprovados. | Candidata em homologação. |
 
 ## Capacidades transversais
 

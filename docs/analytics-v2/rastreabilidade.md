@@ -23,6 +23,7 @@
 | 18 | Reincidência de Erros | Governança e universo de ocorrências. | Implementado | Reincidência com histórico anterior, exceções vigentes, tipos, categorias, agregados e indicação de cobertura. Homologação autenticada pendente. |
 | 19 | Taxa de Inconsistências | Denominador de unidades efetivamente auditadas. | Implementado | Denominador auditado conferido na origem, filtros, taxa ponderada, cobertura e tabela. Homologação autenticada pendente. |
 | 20 | Correções por Apólice | Histórico, situação como segmento apenas com referência confiável. | Implementado parcialmente | Histograma por período, situação atual e faixa, com dados do gráfico em tabela. Situação histórica e motivo estruturado dependem de fonte. |
+| 21 | [Tempo médio para pagamento](tempo-medio-pagamento.md) | Dias por quitação conciliada, com emissão da contratação ou da obrigação de origem. | Implementado com cobertura explícita | RN-03 e RN-08, três perspectivas, periodicidade, competência, detalhamento agregado, comparação e exportação. Aquisição produtiva depende de evidência de emissão original. |
 
 ## Decisões de produto
 
@@ -53,6 +54,6 @@
 
 ## Regras complementares
 
-As [13 regras operacionais](regras-operacionais.md) seguem vigentes nas Sprints 0 a 9. São 19 módulos ativos, incluindo Repasses Excelsior. A numeração conserva a DP-02 revogada para rastreabilidade. RN-03 distingue cadeias comprovadas. RN-08 preserva valor e competência original quando o pagamento é comprovado, mesmo com nova baixa na sucessora. Os testes cobrem cadeias independentes, transferência comprovada, competência ausente, identidade ambígua, efeitos na previsão e LTV. Os cálculos de domínio usam fixtures e o relatório multidocumento usa agregados somente leitura.
+As [13 regras operacionais](regras-operacionais.md) seguem vigentes nas Sprints 0 a 9. São 20 módulos ativos, incluindo Repasses Excelsior. A numeração conserva a DP-02 revogada para rastreabilidade. RN-03 distingue cadeias comprovadas. RN-08 preserva valor e competência original quando o pagamento é comprovado, mesmo com nova baixa na sucessora. Os testes cobrem cadeias independentes, transferência comprovada, competência ausente, identidade ambígua, efeitos na previsão, LTV e TMP. Os cálculos de domínio usam fixtures e o relatório multidocumento usa agregados somente leitura.
 
 [Auditoria individual e transversal](auditoria-modulos.md) · [Runbook de publicação](runbook-publicacao.md)

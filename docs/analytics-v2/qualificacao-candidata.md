@@ -45,7 +45,9 @@ O ensaio autenticado produziu 38 capturas para os 19 módulos, em 1366 × 900 e 
 
 - [x] Evidência de migração e rollback da emissão original em banco descartável.
 - [x] Comparação de Repasses e do Mapa no recorte sintético e na fotografia minimizada do banco.
-- [x] Inventário dos 19 módulos, requisitos condicionados e cobertura transversal.
+- [x] Inventário dos 20 módulos, requisitos condicionados e cobertura transversal, incluindo o [TMP](tempo-medio-pagamento.md).
+- [x] Validar o TMP nas três perspectivas, em desktop, notebook, tablet e mobile. Conferir filtros, preferências por conta, comparação, apresentação e exportação. O ensaio isolado verificou os três papéis e a atualização do TMP após uma sincronização sintética.
+- [ ] Antes da publicação, rever a cobertura produtiva de Aquisição. O cálculo inicial permanece parcial enquanto a emissão de origem não estiver disponível. A conferência de dados e a autorização para preencher a coluna de emissão original seguem o runbook.
 - [x] Conferir as sessões ponta a ponta com admin, manager e user, bloqueio de leitura direta da trilha e exportações nas três sessões.
 - [x] Validar criação autorizada, recusa direta nos demais papéis, filtros, preferências, comparação nomeada, apresentação e atualização manual no ambiente isolado.
 - [ ] Conferir a atualização automática em sincronia de homologação, os recortes condicionados à fonte e o destino efetivo da candidata em homologação hospedada.

@@ -20,6 +20,7 @@ import {
   type GeographicShape,
 } from "../../lib/analytics/geography-viewport.ts";
 import type { AnalyticsChartId } from "../../lib/analytics/module-config";
+import { derivePaymentTime } from "../../lib/analytics/payment-time.ts";
 import type { OperationalAuditReport } from "../../lib/analytics/operational-audit";
 import {
   deriveOperationalCorrections,
@@ -649,6 +650,27 @@ const issuanceColors = {
   endossoD: muted,
 };
 
+function PaymentTimePreview({ aggregates }: Pick<Props, "aggregates">) {
+  const source = aggregates.financialEvidence?.paymentTime;
+  if (!source) return <Empty />;
+  const { months, summary } = derivePaymentTime(source);
+  if (summary.meanDays === null) return <Empty />;
+  const values = months.slice(-maxPoints).map(({ meanDays }) => meanDays);
+  const duration = (value: number | null) => value === null ? "—" : percent.format(value) + " dias";
+
+  return (
+    <span className="comparison-thumbnail-composite">
+      <Metrics entries={[
+        { label: "TMP", value: duration(summary.meanDays) },
+        { label: "Mediana", value: duration(summary.medianDays) },
+      ]} />
+      {values.some((value) => value !== null) && <Plot
+        lines={[{ values, color: primary, dots: "solid" }]}
+      />}
+    </span>
+  );
+}
+
 function ThumbnailContent(props: Props) {
   const { id, aggregates, positions } = props;
   const profile = aggregates.portfolioProfile;
@@ -665,6 +687,8 @@ function ThumbnailContent(props: Props) {
       return <HistoryPreview positions={positions} delinquency={id === "delinquencyHistory"} />;
     case "cashForecast":
       return <ReceiptPreview aggregates={aggregates} />;
+    case "paymentTime":
+      return <PaymentTimePreview aggregates={aggregates} />;
     case "collection":
     case "collectionAging":
       return <CollectionPreview {...props} />;

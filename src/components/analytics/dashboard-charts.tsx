@@ -20,7 +20,7 @@ import { CollectionPositionPanel } from "@/components/analytics/collection-posit
 import { ContractScopeFilter } from "@/components/analytics/contract-scope-filter";
 import { FinancialEvidencePanel } from "@/components/analytics/financial-evidence-panel";
 import { InsuredCohortsContent, InsuredLtvContent, InsuredRiskContent } from "@/components/analytics/insured-metrics-panels";
-import { PeriodFilter, type PanelPeriodControl } from "@/components/analytics/contextual-filters";
+import { ContextualFilters, PanelPeriodFields, PeriodFilter, type PanelPeriodControl } from "@/components/analytics/contextual-filters";
 import { PortfolioAgeContent, PortfolioProfessionsPanel, PortfolioStatusContent } from "@/components/analytics/portfolio-profile-panels";
 import { PortfolioHistoryPanel } from "@/components/analytics/portfolio-history-panel";
 import { ReceiptComparisonPanel } from "@/components/analytics/receipt-comparison-panel";
@@ -41,6 +41,9 @@ import { ANALYTICS_MODULES, ANALYTICS_TABS, type AnalyticsChartId, type Analytic
 import { scopePortfolioStatus } from "@/lib/analytics/contract-scope";
 import { buildDynamicAgeHistogram, buildDynamicHistogram } from "@/lib/analytics/dashboard-core";
 import type { AnalyticsAggregates } from "@/lib/analytics.functions";
+import { formatPanelPeriod } from "@/lib/analytics/date-filter";
+import { derivePaymentTime, normalizePaymentTimeOptions, paymentTimeScope, PAYMENT_TIME_CADENCES, PAYMENT_TIME_PERSPECTIVES, type PaymentTimeOptions } from "@/lib/analytics/payment-time";
+import { PaymentTimePanel } from "./payment-time-panel";
 import { KNOWN_AUDIT_ERROR_TYPES } from "@/lib/audit/error-groups";
 import { formatCompact, formatInt, formatUSD } from "@/lib/format";
 import type { RecurrenceKpi } from "@/lib/kpis/derive";
@@ -169,6 +172,12 @@ const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "category
     title: "Funil de cobrança",
     description: "Parcelas por documento e situação de cobrança na posição atual.",
     chartType: "Barras",
+  },
+  {
+    id: "paymentTime",
+    title: "Tempo médio para pagamento",
+    description: "Intervalo entre a emissão comprovada e a quitação efetiva.",
+    chartType: "Linha",
   },
   {
     id: "collectionAging",
@@ -1662,6 +1671,8 @@ export function AnalyticsChartView({
   loadingRecurrence,
   periodControl,
   monthControl,
+  paymentTimeOptions,
+  onPaymentTimeOptionsChange,
   ...contractScope
 }: {
   id: AnalyticsChartId;
@@ -1673,6 +1684,8 @@ export function AnalyticsChartView({
   loadingRecurrence?: boolean;
   periodControl?: PanelPeriodControl;
   monthControl?: ReactNode;
+  paymentTimeOptions?: PaymentTimeOptions;
+  onPaymentTimeOptionsChange?: (options: PaymentTimeOptions) => void;
 } & ContractScopeProps) {
   switch (id) {
     case "portfolioStatus":
@@ -1726,6 +1739,9 @@ export function AnalyticsChartView({
     case "collection":
     case "collectionAging":
       return <DocumentaryCollectionChart id={id} aggregates={aggregates} bounds={bounds} />;
+    case "paymentTime":
+      return <PaymentTimeChart aggregates={aggregates} bounds={bounds} periodControl={periodControl}
+        options={paymentTimeOptions ?? normalizePaymentTimeOptions(null)} onChange={onPaymentTimeOptionsChange} />;
     case "cashForecast":
       return (
         <AnalyticsCard
@@ -1791,4 +1807,44 @@ export function AnalyticsChartView({
         ? <AnalyticsCard title="Emissões por mês e por tipo" className="shadow-none"><OperationalIssuanceChart aggregates={aggregates} bounds={bounds} /></AnalyticsCard>
         : <IssuancesChart aggregates={aggregates} bounds={bounds} />;
   }
+}
+
+function PaymentTimeChart({ aggregates, bounds, periodControl, options, onChange }: {
+  aggregates: AnalyticsAggregates;
+  bounds: AnalyticsRangeBounds;
+  periodControl?: PanelPeriodControl;
+  options: PaymentTimeOptions;
+  onChange?: (options: PaymentTimeOptions) => void;
+}) {
+  const [perspective, cadence] = paymentTimeScope(options);
+  const periodLabel = periodControl ? formatPanelPeriod(periodControl.value, periodControl.own) : null;
+  const scope = [perspective, cadence, ...(periodLabel ? [periodLabel] : [])];
+  const series = aggregates.financialEvidence?.paymentTime;
+  const { from, to } = bounds;
+  const data = useMemo(() => derivePaymentTime(series ?? {
+    asOf: aggregates.financialHealth.referenceDate, days: [], undated: [],
+  }, { ...options, from, to }), [series, aggregates.financialHealth.referenceDate, options, from, to]);
+
+  return <AnalyticsCard title="Tempo médio para pagamento" subtitle="Da emissão comprovada à quitação, em dias."
+    actions={<ContextualFilters label="Filtros do TMP" summary={scope.join(" · ")}>
+      <label className="grid min-w-0 gap-2 text-sm font-medium">
+        Perspectiva
+        <select value={options.perspective} className="min-h-11 w-full rounded-md border border-border bg-surface px-2 text-sm"
+          onChange={event => onChange?.(normalizePaymentTimeOptions({ ...options, perspective: event.currentTarget.value }))}>
+          {Object.entries(PAYMENT_TIME_PERSPECTIVES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
+      <label className="grid min-w-0 gap-2 text-sm font-medium">
+        Periodicidade do seguro
+        <select value={options.cadence} className="min-h-11 w-full rounded-md border border-border bg-surface px-2 text-sm"
+          onChange={event => onChange?.(normalizePaymentTimeOptions({ ...options, cadence: event.currentTarget.value }))}>
+          {Object.entries(PAYMENT_TIME_CADENCES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
+      {periodControl && <PanelPeriodFields period={periodControl} />}
+      <button type="button" className="min-h-11 text-xs font-medium text-primary"
+        onClick={() => onChange?.(normalizePaymentTimeOptions(null))}>Restaurar perspectiva e periodicidade</button>
+    </ContextualFilters>}>
+    <PaymentTimePanel data={data} scope={scope} />
+  </AnalyticsCard>;
 }

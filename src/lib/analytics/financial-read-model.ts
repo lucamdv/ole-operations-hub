@@ -4,7 +4,7 @@ import {
   type ApprovedPredecessor,
   type DocumentLineageSignal,
 } from "./document-lineage.ts";
-import { readBillingSchedule, projectNextBilling } from "./billing-schedule.ts";
+import { readBillingSchedule, projectNextBilling, type BillingCadence } from "./billing-schedule.ts";
 import { summarizeCollectionPosition, type CollectionBounds } from "./collection-position.ts";
 import { isCivilDate } from "./date-filter.ts";
 import {
@@ -19,6 +19,8 @@ import { summarizeInsuredPayments } from "./insured-metrics.server.ts";
 import { canStillPay, type ReceiptCandidate } from "./receipt-forecast.ts";
 import { fortalezaDateKey } from "../kpis/derive.ts";
 import type { PolicyStatus } from "../policies/status.ts";
+import { originalEmissionInstant, originalEmissionObservations } from "../excelsior/original-emission.ts";
+import { buildPaymentTimeSeries, type PaymentTimeEvidence, type PaymentTimeSource } from "./payment-time.ts";
 
 type ScheduleEvidence = {
   observation: ReturnType<typeof readBillingSchedule>;
@@ -32,6 +34,7 @@ interface PolicySource {
 
 interface EndorsementSource extends PolicySource {
   numero_endosso: string;
+  data_emissao_original?: string | null;
 }
 
 interface BillingSource {
@@ -139,6 +142,108 @@ const statusKey = (value: string) =>
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "");
 
+function paymentTimeSources(
+  policies: readonly PolicySource[],
+  endorsements: readonly EndorsementSource[],
+  billing: readonly BillingSource[],
+  records: readonly DocumentaryInstallment[],
+  reconciliation: Reconciliation,
+): PaymentTimeSource[] {
+  const originals = new Map<string, string | null>();
+  const policySource = new Map(policies.map(row => [row.numero_apolice, object(row.proposta)]));
+  const issuances = new Map<string, string | null>();
+  const cadences = new Map<string, Set<BillingCadence>>();
+  for (const row of endorsements) {
+    const documentId = documentLineageId(row.numero_apolice, row.numero_endosso);
+    if (!documentId) continue;
+    const raw = object(row.proposta);
+    if (row.numero_endosso === "000000") {
+      const observed = originalEmissionObservations(raw.data_emissao, policySource.get(row.numero_apolice)?.data_emissao);
+      const original = originalEmissionInstant(row.data_emissao_original) ?? (observed.length === 1 ? observed[0]! : null);
+      originals.set(row.numero_apolice, original);
+      issuances.set(documentId, original);
+      continue;
+    }
+    const type = ["A", "B", "C", "D"].find(key => raw[`endosso_${key}`]);
+    if (!type) continue;
+    const header = object(raw[`endosso_${type}`]);
+    issuances.set(documentId, originalEmissionInstant(header.data_emissao));
+    if (type !== "A") continue;
+    const description = field(object(header.proposta_endosso_A).descricao_motivo_endosso);
+    const frequency = /^fatura\s+(mensal|anual)\b/.exec(statusKey(description ?? ""))?.[1];
+    if (frequency) {
+      const declared = cadences.get(row.numero_apolice) ?? new Set<BillingCadence>();
+      declared.add(frequency === "mensal" ? "monthly" : "annual");
+      cadences.set(row.numero_apolice, declared);
+    }
+  }
+  for (const [policyId, proposal] of policySource) {
+    if (originals.has(policyId)) continue;
+    const id = documentLineageId(policyId, "000000");
+    const original = originalEmissionInstant(proposal.data_emissao);
+    originals.set(policyId, original);
+    if (id) issuances.set(id, original);
+  }
+  const byBillingId = new Map(billing.map(row => [row.id, row]));
+  const byRecordId = new Map(records.map(row => [row.id, row]));
+  const known = new Set<string>();
+  const result: PaymentTimeSource[] = [];
+  const sourceFor = (policyId: string) => {
+    const declared = cadences.get(policyId);
+    return { policyId, cadence: declared?.size === 1 ? [...declared][0]! : null,
+      originalIssuance: originals.get(policyId) ?? null };
+  };
+  for (const obligation of reconciliation.obligations) {
+    const { payment, policyId } = obligation;
+    if (!payment) continue;
+    for (const id of obligation.documentaryIds) known.add(id);
+    const root = byRecordId.get(obligation.id);
+    result.push({
+      ...sourceFor(policyId),
+      documentaryIssuance: root && !root.confirmedLineage ? issuances.get(root.documentId) ?? null : null,
+      // A data civil da conciliação só autoriza o instante do mesmo documento de evidência.
+      settlement: payment.date ? byBillingId.get(payment.evidenceId)?.data_quitacao ?? null : null,
+      settlementDay: payment.date,
+      verified: true,
+      replacement: obligation.documentaryIds.length > 1 || root?.confirmedLineage,
+    });
+  }
+
+  // Conta ocorrências em revisão uma vez por grupo documental conhecido, sem promovê-las a pagamentos.
+  const roots = new Map<string, string>();
+  function rootOf(id: string): string {
+    let root = id;
+    while (roots.has(root)) root = roots.get(root)!;
+    if (root !== id) roots.set(id, root);
+    return root;
+  }
+  for (const { affectsPayments, documentaryIds } of reconciliation.issues) {
+    if (affectsPayments === false) continue;
+    const first = documentaryIds[0];
+    if (!first) continue;
+    for (const id of documentaryIds.slice(1)) {
+      const root = rootOf(id);
+      const firstRoot = rootOf(first);
+      if (firstRoot !== root) roots.set(root, firstRoot);
+    }
+  }
+  const pending = new Map<string, BillingSource[]>();
+  for (const row of billing) {
+    if (known.has(row.id) || !statusKey(row.status_pagamento).startsWith("total")) continue;
+    const key = rootOf(row.id);
+    const items = pending.get(key) ?? [];
+    items.push(row);
+    pending.set(key, items);
+  }
+  for (const rows of pending.values()) {
+    const dates = rows.map(row => row.data_quitacao && fortalezaDateKey(row.data_quitacao));
+    const firstDate = dates.every(Boolean) ? dates.slice().sort()[0] ?? null : null;
+    result.push({ ...sourceFor(rows[0]!.numero_apolice), documentaryIssuance: null,
+      settlement: null, settlementDay: firstDate, verified: false });
+  }
+  return result;
+}
+
 function coveringMonths(asOf: string) {
   const date = new Date(`${asOf.slice(0, 7)}-01T00:00:00Z`);
   return [0, 1, 2].map((offset) =>
@@ -161,6 +266,7 @@ export function buildFinancialReadModel(
     collectionBounds?: CollectionBounds;
     insuredByPolicy?: ReadonlyMap<string, string>;
     captureClosingPopulation?: boolean;
+    onPaymentTimeEvidence?: (rows: PaymentTimeEvidence[]) => void;
   },
 ) {
   const { asOf, thresholdDays, policyStatuses } = options;
@@ -450,6 +556,9 @@ export function buildFinancialReadModel(
   }
   const result = {
     asOf,
+    paymentTime: buildPaymentTimeSeries(
+      paymentTimeSources(policies, endorsements, billing, records, reconciliation), asOf, options.onPaymentTimeEvidence,
+    ),
     insuredPayments: options.insuredByPolicy
       ? summarizeInsuredPayments(reconciliation, options.insuredByPolicy, asOf)
       : undefined,

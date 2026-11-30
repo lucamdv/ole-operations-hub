@@ -29,6 +29,7 @@ export const ANALYTICS_MODULES = {
   ltv: { tab: "financial", contract: null, period: null, width: "half" },
   repasse: { tab: "financial", contract: null, period: "settlement", width: "full" },
   collection: { tab: "financial", contract: null, period: "due", width: "half" },
+  paymentTime: { tab: "financial", contract: null, period: "settlement", width: "half" },
   collectionAging: { tab: "financial", contract: null, period: "due", width: "half" },
   cashForecast: { tab: "financial", contract: null, period: "settlement", width: "full" },
   delinquencyHistory: { tab: "financial", contract: null, period: "position", width: "half" },
