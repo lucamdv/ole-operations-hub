@@ -58,8 +58,7 @@ export interface AnalyticsCatalogItem {
   description: string;
   category: Exclude<AnalyticsTab, "overview">;
   categoryLabel: (typeof ANALYTICS_TABS)[number]["label"];
-  chartType: "Indicadores" | "Lista" | "Histograma" | "Barras" | "Composto" | "Mapa";
-  thumbnail: readonly number[];
+  chartType: "Indicadores" | "Histograma" | "Barras" | "Composto" | "Mapa" | "Linha" | "Matriz";
 }
 
 const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "categoryLabel">[] = [
@@ -67,141 +66,121 @@ const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "category
     id: "recurrence",
     title: "Reincidências por tipo de erro",
     description: "Ocorrências reincidentes no mês selecionado.",
-    chartType: "Lista",
-    thumbnail: [35, 72, 48, 86, 54],
+    chartType: "Composto",
   },
   {
     id: "inconsistencyRate",
     title: "Taxa de Inconsistências",
     description: "Apólices reprovadas sobre unidades auditadas nas execuções elegíveis.",
-    chartType: "Indicadores",
-    thumbnail: [30, 25, 40, 28, 20],
+    chartType: "Composto",
   },
   {
     id: "corrections",
     title: "Endossos de correção por apólice",
     description: "Distribuição dinâmica das correções na carteira.",
     chartType: "Histograma",
-    thumbnail: [88, 66, 43, 25, 12],
   },
   {
     id: "issuances",
     title: "Emissões por mês e por tipo",
     description: "Apólices, A de fatura, A de correção e C.",
-    chartType: "Barras",
-    thumbnail: [42, 64, 53, 78, 68],
+    chartType: "Composto",
   },
   {
     id: "portfolioHistory",
     title: "Evolução da carteira ativa",
     description: "Série de posições contratuais registradas.",
-    chartType: "Composto",
-    thumbnail: [28, 45, 52, 61, 64],
+    chartType: "Linha",
   },
   {
     id: "delinquencyHistory",
     title: "Evolução da inadimplência",
     description: "Cobertura e inadimplência das apólices ativas em cada posição.",
-    chartType: "Composto",
-    thumbnail: [48, 35, 39, 30, 25],
+    chartType: "Linha",
   },
   {
     id: "portfolioStatus",
     title: "Situação das apólices",
     description: "Apólices ativas, canceladas e suspensas.",
     chartType: "Indicadores",
-    thumbnail: [84, 24, 14],
   },
   {
     id: "ageDistribution",
     title: "Segurados por faixa etária",
     description: "Distribuição dinâmica de idade dos segurados.",
     chartType: "Histograma",
-    thumbnail: [21, 48, 76, 62, 29],
   },
   {
     id: "beneficiaries",
     title: "Relações de beneficiários",
     description: "Beneficiários e apólices por parentesco na carteira atual.",
     chartType: "Barras",
-    thumbnail: [84, 61, 46, 28, 19],
   },
   {
     id: "professions",
     title: "Distribuição de profissões",
     description: "Ocupações dos segurados distintos na carteira atual.",
     chartType: "Barras",
-    thumbnail: [78, 65, 40, 33, 22],
   },
   {
     id: "geography",
     title: "Inteligência Geográfica",
     description: "Distribuição territorial da carteira com proteção de grupos pequenos.",
     chartType: "Mapa",
-    thumbnail: [31, 60, 82, 46, 22],
   },
   {
     id: "coveragePremium",
     title: "Prêmio gerado por cobertura",
     description: "Participação de cada cobertura no prêmio da carteira atual.",
     chartType: "Barras",
-    thumbnail: [88, 70, 51, 34, 19],
   },
   {
     id: "financialHealth",
     title: "Saúde financeira da carteira",
     description: "Contratos em conformidade, atrasados e inadimplentes.",
     chartType: "Indicadores",
-    thumbnail: [82, 48, 23],
   },
   {
     id: "ltv",
     title: "LTV dos segurados",
     description: "Prêmio bruto acumulado efetivamente pago em USD.",
-    chartType: "Indicadores",
-    thumbnail: [26, 41, 61, 82],
+    chartType: "Composto",
   },
   {
     id: "retention",
     title: "Retenção, cancelamentos e churn",
     description: "Risco atual por segurado e cobertura da série histórica.",
     chartType: "Indicadores",
-    thumbnail: [72, 36, 14],
   },
   {
     id: "cohorts",
     title: "Coortes de aquisição",
     description: "Segurados por mês do primeiro pagamento conciliado.",
-    chartType: "Barras",
-    thumbnail: [22, 42, 64, 45],
+    chartType: "Matriz",
   },
   {
     id: "repasse",
     title: "Repasse Excelsior mês a mês",
     description: "Repasse líquido e sua composição mensal.",
     chartType: "Composto",
-    thumbnail: [32, 51, 44, 71, 83],
   },
   {
     id: "collection",
     title: "Funil de cobrança",
     description: "Parcelas por documento e situação de cobrança na posição atual.",
     chartType: "Barras",
-    thumbnail: [28, 12, 21, 84],
   },
   {
     id: "collectionAging",
     title: "Inadimplência por faixa de atraso",
     description: "Parcelas por documento em aberto, por dias após o vencimento.",
     chartType: "Barras",
-    thumbnail: [84, 55, 38, 20],
   },
   {
     id: "cashForecast",
     title: "Previsão e recebimentos",
     description: "Agenda esperada, valores em aberto e caixa confirmado em USD.",
-    chartType: "Barras",
-    thumbnail: [46, 58, 76, 54],
+    chartType: "Composto",
   },
 ] as const;
 

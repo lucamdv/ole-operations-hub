@@ -260,7 +260,7 @@ export function AnalyticsDashboard({
               onReport={(ids) => void report(ids)}
             />
           )}
-          <CompareChartsDialog />
+          <CompareChartsDialog aggregates={aggregates} recurrence={recurrence} recurrenceMonth={recurrenceMonth} />
         </div>
         {refreshing || lastUpdatedAt || refreshError ? (
           <p className="analytics-update-status" role="status">

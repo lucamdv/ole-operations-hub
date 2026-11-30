@@ -321,7 +321,7 @@ test("analytics permite comparar, manipular, salvar e exportar painéis", async 
   const storage = await read("src/lib/analytics/comparison-views.ts");
 
   assert.match(analytics, /CompareChartsDialog/);
-  assert.match(dialog, /Pesquisar por título, tipo ou categoria/);
+  assert.match(dialog, /aria-label="Pesquisar gráficos"/);
   assert.match(dialog, /ChartThumbnail/);
   assert.match(charts, /data-export="chart"/);
   assert.match(comparison, /DateRangeFilter/);
