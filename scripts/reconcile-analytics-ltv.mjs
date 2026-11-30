@@ -78,8 +78,9 @@ export function auditCandidateLtv(input) {
   input.policies.forEach(([alias, insured]) => inspect(alias, insured));
   input.endorsements.forEach(([alias, , , insured]) => inspect(alias, insured));
   const insuredByPolicy = approvedHistoricalInsured(current, endorsements);
-  const approvedPredecessors = new Map((input.approved ?? []).map(([policy, predecessor, successor]) => [
-    documentLineageId(String(policy), successor), predecessor,
+  const approvedPredecessors = new Map((input.approved ?? []).map(([policy, predecessor, successor, cancellation]) => [
+    documentLineageId(String(policy), successor),
+    cancellation ? { predecessorNumber: predecessor, cancellationNumber: cancellation } : predecessor,
   ]));
   const evidence = buildFinancialReadModel(policies, endorsements, billing, {
     asOf: input.as_of, thresholdDays: 10, policyStatuses: new Map(), approvedPredecessors, insuredByPolicy,
@@ -102,6 +103,7 @@ export function auditCandidateLtv(input) {
   const knownIssues = new Map(reconciliation.issues.filter(issue => issue.affectsPayments !== false)
     .flatMap(issue => issue.documentaryIds.map(id => [id, issue.reason])));
   const provenTransfers = amounts();
+  const transferDetails = [];
   const eligibleCash = amounts();
   const competenceWithoutProof = amounts();
   const monthly = new Map();
@@ -111,7 +113,17 @@ export function auditCandidateLtv(input) {
     assert.equal(original?.cents, payment.usdCents);
     counted.add(payment.evidenceId);
     const supporting = documentaryIds.filter(id => observed.has(id));
-    if (supporting.length > 1) add(provenTransfers, payment.usdCents);
+    if (supporting.length > 1) {
+      add(provenTransfers, payment.usdCents);
+      transferDetails.push({
+        policy: policyId,
+        document: original.numero_endosso,
+        settlementAt: original.data_quitacao,
+        creditedDate: payment.date,
+        usdCents: payment.usdCents,
+        replacements: supporting.filter(id => id !== payment.evidenceId).map(id => observed.get(id).numero_endosso),
+      });
+    }
     for (const id of supporting) {
       assert.ok(!consumed.has(id));
       consumed.add(id);
@@ -165,7 +177,7 @@ export function auditCandidateLtv(input) {
   }
   return {
     asOf: input.as_of, observed: { count: observed.size, usdCents: gross, unknownAmountCount: unknownAmount },
-    bridge, eligibleCash, provenTransfers, competenceWithoutProof, candidate, approvedCase,
+    bridge, eligibleCash, provenTransfers, transferDetails, competenceWithoutProof, candidate, approvedCase,
     reconciledReceipts: [...monthly].sort(([a], [b]) => a.localeCompare(b)).map(([month, totals]) => ({ month, ...totals })),
     indeterminateRecords,
   };

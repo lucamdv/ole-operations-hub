@@ -3,10 +3,14 @@
   --analytics-paper: var(--surface);
   --analytics-radius: 1.15rem;
   --analytics-space: clamp(.85rem, 1.6vw, 1.4rem);
+  container: analytics / inline-size;
   display: grid;
   gap: clamp(.75rem, 1.5vw, 1.15rem);
   min-width: 0;
 }
+
+.analytics-workspace[data-analytics-area="overview"] { max-width: 1320px; }
+.analytics-workspace[data-expanded] { container-type: normal; }
 
 .analytics-masthead:not(.hidden) {
   display: grid;
@@ -36,28 +40,33 @@
 .analytics-glass,
 .analytics-expansion-tools {
   --glass-surface: color-mix(in srgb, var(--surface) 94%, var(--primary-glow));
-  --glass-rim: color-mix(in srgb, var(--primary) 19%, var(--border));
-  --glass-highlight: rgb(255 255 255 / .65);
+  --glass-rim: color-mix(in srgb, var(--primary) 25%, var(--border));
+  --glass-highlight: rgb(255 255 255 / .79);
+  --glass-refraction: color-mix(in srgb, var(--primary-glow) 23%, transparent);
   --glass-shadow: rgb(32 34 80 / .12);
   border: 1px solid var(--glass-rim);
   background:
-    radial-gradient(ellipse at 18% -45%, var(--glass-highlight), transparent 70%),
+    linear-gradient(180deg, var(--glass-highlight), transparent 45%),
+    linear-gradient(115deg, var(--glass-refraction), transparent 34%, transparent 73%, var(--glass-refraction)),
     var(--glass-surface);
   box-shadow:
-    inset 0 1px 1px var(--glass-highlight),
-    0 2px 5px var(--glass-shadow);
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 -1px 0 var(--glass-refraction),
+    0 2px 7px var(--glass-shadow);
 }
 
 .dark :is(.analytics-glass, .analytics-expansion-tools) {
-  --glass-highlight: rgb(210 219 255 / .13);
+  --glass-highlight: rgb(210 219 255 / .19);
+  --glass-refraction: color-mix(in srgb, var(--primary-glow) 15%, transparent);
   --glass-shadow: rgb(7 8 24 / .32);
 }
 
 @supports (backdrop-filter: blur(1px)) {
   .analytics-glass,
   .analytics-expansion-tools {
-    --glass-surface: color-mix(in srgb, var(--surface) 77%, transparent);
-    backdrop-filter: blur(18px) saturate(155%);
+    --glass-surface: color-mix(in srgb, var(--surface) 68%, transparent);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
   }
 
   .analytics-glass-popup {
@@ -155,12 +164,27 @@
   margin-top: .55rem;
 }
 
+.analytics-detail-body {
+  margin-top: clamp(.55rem, 1.2vw, 1rem);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 .analytics-overview,
 .analytics-panel-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--analytics-space);
+}
+
+.analytics-panel-grid > [data-analytics-panel="repasse"]:not([role="dialog"]) {
+  --repasse-inset: var(--analytics-space);
+  width: calc(100% - 2 * var(--repasse-inset) - 2px);
+  max-width: calc(1320px - 2 * var(--repasse-inset) - 2px);
+  justify-self: center;
 }
 
 .analytics-executive,
@@ -350,8 +374,8 @@
   align-items: end;
   flex-wrap: wrap;
   gap: .7rem 1.4rem;
-  padding: .35rem .3rem 1rem;
-  margin-bottom: var(--analytics-space);
+  padding: .28rem 0 .8rem;
+  margin-bottom: clamp(.65rem, 1.25vw, 1rem);
   border-bottom: 1px solid var(--analytics-line);
 }
 
@@ -365,7 +389,15 @@
   border-color: var(--analytics-line);
   border-radius: var(--analytics-radius);
   background: var(--analytics-paper);
-  box-shadow: 0 1px 2px rgb(20 20 42 / .04);
+  padding: clamp(.75rem, 1.45vw, 1.22rem);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--foreground) 4%, transparent);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.analytics-panel-grid > [data-analytics-panel]:not([data-analytics-panel="repasse"]) .analytics-chart-heading {
+  min-height: 0;
+  margin-bottom: .6rem;
 }
 
 .analytics-panel-grid > [data-analytics-panel]:not([data-analytics-panel="repasse"]) .analytics-chart-heading h2 {
@@ -479,22 +511,52 @@
 }
 
 @media (min-width: 1150px) {
-  .analytics-overview,
-  .analytics-panel-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
-
+  .analytics-overview { grid-template-columns: repeat(12, minmax(0, 1fr)); }
   .analytics-executive { grid-column: span 8; }
   .analytics-brief { grid-column: span 4; align-self: stretch; }
   .analytics-watch { grid-column: 1 / -1; }
-  .analytics-panel-grid > [data-analytics-panel] { grid-column: span 6; }
+}
+
+@container analytics (min-width: 46rem) {
+  .analytics-panel-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .analytics-panel-grid > [data-analytics-panel] { grid-column: 1 / -1; }
+
   .analytics-panel-grid > :is(
-    [data-analytics-panel="cashForecast"], [data-analytics-panel="repasse"], [data-analytics-panel="ltv"],
-    [data-analytics-panel="cohorts"], [data-analytics-panel="beneficiaries"],
-    [data-analytics-panel="recurrence"], [data-analytics-panel="inconsistencyRate"]
-  ) { grid-column: span 12; }
-  .analytics-panel-grid > :is([data-analytics-panel="collection"], [data-analytics-panel="portfolioHistory"], [data-analytics-panel="ageDistribution"]) { grid-column: span 7; }
-  .analytics-panel-grid > :is([data-analytics-panel="delinquencyHistory"], [data-analytics-panel="portfolioStatus"], [data-analytics-panel="professions"]) { grid-column: span 5; }
-  .analytics-panel-grid > [data-analytics-panel="retention"] { grid-column: span 4; }
-  .analytics-panel-grid > [data-analytics-panel="geography"] { grid-column: span 8; }
+    [data-analytics-panel="collection"]:has(+ [data-analytics-panel="delinquencyHistory"]),
+    [data-analytics-panel="portfolioHistory"]:has(+ [data-analytics-panel="portfolioStatus"])
+  ) { grid-column: span 7; }
+
+  .analytics-panel-grid > :is(
+    [data-analytics-panel="collection"] + [data-analytics-panel="delinquencyHistory"],
+    [data-analytics-panel="portfolioHistory"] + [data-analytics-panel="portfolioStatus"]
+  ) { grid-column: span 5; }
+
+  .analytics-panel-grid > :is(
+    [data-analytics-panel="collectionAging"]:has(+ [data-analytics-panel="coveragePremium"]),
+    [data-analytics-panel="collectionAging"] + [data-analytics-panel="coveragePremium"],
+    [data-analytics-panel="ageDistribution"]:has(+ [data-analytics-panel="professions"]),
+    [data-analytics-panel="ageDistribution"] + [data-analytics-panel="professions"],
+    [data-analytics-panel="issuances"]:has(+ [data-analytics-panel="corrections"]),
+    [data-analytics-panel="issuances"] + [data-analytics-panel="corrections"]
+  ) { grid-column: span 6; }
+}
+
+@container analytics (min-width: 61rem) {
+  .analytics-panel-grid > [data-analytics-panel="inconsistencyRate"]:has(+ [data-analytics-panel="recurrence"]) {
+    grid-column: span 5;
+  }
+  .analytics-panel-grid > [data-analytics-panel="inconsistencyRate"] + [data-analytics-panel="recurrence"] {
+    grid-column: span 7;
+  }
+}
+
+@container analytics (min-width: 70rem) {
+  .analytics-panel-grid > [data-analytics-panel="retention"]:has(+ [data-analytics-panel="geography"]) {
+    grid-column: span 4;
+  }
+  .analytics-panel-grid > [data-analytics-panel="retention"] + [data-analytics-panel="geography"] {
+    grid-column: span 8;
+  }
 }
 
 @media (max-width: 1000px) {
@@ -512,7 +574,8 @@
 @media (max-width: 650px) {
   .analytics-workspace { --analytics-space: .75rem; }
   .analytics-masthead h1 { font-size: clamp(1.8rem, 7.4vw, 2.2rem); }
-  .analytics-tab-body { padding-inline: .5rem; }
+  .analytics-tab-body:not(.analytics-detail-body) { padding-inline: .5rem; }
+  .analytics-panel-grid > [data-analytics-panel="repasse"]:not([role="dialog"]) { --repasse-inset: .5rem; }
   .analytics-section-head { column-gap: .6rem; }
   .analytics-watch li { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .analytics-watch li .analytics-text-link { justify-self: start; margin-inline-start: 1.5rem; }
@@ -533,6 +596,7 @@
   .analytics-expansion-tools {
     background: var(--surface);
     backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 }
 

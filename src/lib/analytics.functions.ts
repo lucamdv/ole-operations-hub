@@ -576,6 +576,7 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
       financialEvidence,
       receiptComparison: receiptStore.compareReceiptForecastMonths(
         financialEvidence, initial, financialHealth.thresholdDays,
+        { requirePriorClose: operationalContext.scope === "production" },
       ),
       receiptCaptureAvailable: captureAvailable,
       repasseByMonth,

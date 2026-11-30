@@ -8,6 +8,7 @@ import type { PortfolioPosition } from "../../lib/analytics/portfolio-history";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EnvironmentDatabase } from "./environment-types";
 import { createScopedAccess } from "../../lib/environment/access.ts";
+import { resolveHistoryAccess } from "../../lib/analytics/prospective-history-scope.ts";
 import {
   getOperationalContext,
   assertProductionIdentityMutation,
@@ -132,12 +133,12 @@ export function portfolioPositionTable() {
   return client.schema(schema).from("analytics_portfolio_positions");
 }
 
-/** Service-only RPCs for the isolated prospective capture pilot. */
+/** Service-only facade. Production is unavailable until its separate runtime gate is enabled. */
 export function prospectiveHistoryAccess() {
-  const { schema, scope, environment } = getOperationalContext();
-  if (schema !== "homolog" || scope !== "homolog" || environment === "production" ||
-    process.env.VERCEL_ENV === "production") return null;
-  const client = (rawAdmin() as unknown as SupabaseClient<ReceiptForecastDatabase, "homolog">).schema(schema);
+  const target = resolveHistoryAccess(getOperationalContext(), process.env);
+  if (!target) return null;
+  type HistoryDatabase = ReceiptForecastDatabase & { public: ReceiptForecastDatabase["homolog"] };
+  const client = (rawAdmin() as unknown as SupabaseClient<HistoryDatabase, "homolog">).schema(target.schema);
   return {
     claim: () => client.rpc("analytics_claim_history").abortSignal(AbortSignal.timeout(5_000)),
     finish: (args: ReceiptForecastDatabase["homolog"]["Functions"]["analytics_finish_history"]["Args"]) =>

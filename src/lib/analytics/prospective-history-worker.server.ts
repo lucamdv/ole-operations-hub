@@ -3,18 +3,19 @@ import { getOperationalContext } from "../environment/context.server.ts";
 import { DEFAULT_KPI_TARGETS } from "../kpis/derive.ts";
 import { readApprovedPredecessors } from "./approved-replacements.ts";
 import { buildProspectiveCapture, type HistoryClaim } from "./prospective-history.server.ts";
+import { resolveHistoryAccess } from "./prospective-history-scope.ts";
 
 export function prospectiveCaptureEnabled() {
-  const { schema, scope, environment } = getOperationalContext();
-  return schema === "homolog" && scope === "homolog" && environment !== "production" &&
-    process.env.ANALYTICS_HISTORY_ENABLED === "1" && process.env.VERCEL_ENV !== "production";
+  return resolveHistoryAccess(getOperationalContext(), process.env)?.capture === true;
 }
 
 export async function processProspectiveHistory() {
   if (!prospectiveCaptureEnabled()) return;
+  const context = getOperationalContext();
   const secret = process.env.ANALYTICS_HISTORY_HMAC_KEY;
-  if (!secret || Buffer.byteLength(secret) < 32) {
-    console.warn("[Analytics] Captura isolada sem chave de pseudonimização válida.");
+  const keyVersion = process.env.ANALYTICS_HISTORY_HMAC_VERSION ?? "v1";
+  if (!secret || Buffer.byteLength(secret) < 32 || keyVersion !== "v1") {
+    console.warn("[Analytics] Captura sem chave de pseudonimização válida.");
     return;
   }
   const access = prospectiveHistoryAccess();
@@ -26,7 +27,8 @@ export async function processProspectiveHistory() {
   try {
     const { position, events, forecast, nextForecast } = buildProspectiveCapture(
       claim, secret, DEFAULT_KPI_TARGETS.inadimplenciaDias,
-      readApprovedPredecessors(process.env, getOperationalContext()),
+      readApprovedPredecessors(process.env, context), [],
+      context.scope === "production" ? "production-synchronized-v1" : "homolog-synchronized-v1",
     );
     const result = await access.finish({
       p_run_id: claim.runId, p_lease: claim.leaseToken, p_position: position, p_events: events,

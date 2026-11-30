@@ -1,6 +1,7 @@
 import {
   buildDocumentLineage,
   documentLineageId,
+  type ApprovedPredecessor,
   type DocumentLineageSignal,
 } from "./document-lineage.ts";
 import { readBillingSchedule, projectNextBilling } from "./billing-schedule.ts";
@@ -156,7 +157,7 @@ export function buildFinancialReadModel(
     asOf: string;
     thresholdDays: number;
     policyStatuses: ReadonlyMap<string, PolicyStatus>;
-    approvedPredecessors?: ReadonlyMap<string, string>;
+    approvedPredecessors?: ReadonlyMap<string, ApprovedPredecessor>;
     collectionBounds?: CollectionBounds;
     insuredByPolicy?: ReadonlyMap<string, string>;
     captureClosingPopulation?: boolean;

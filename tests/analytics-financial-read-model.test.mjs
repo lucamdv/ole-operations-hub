@@ -59,6 +59,55 @@ const options = {
 };
 const policies = [{ numero_apolice: policy, proposta: principal() }];
 
+test("C revisado com emissão posterior à sucessora preserva a baixa original sem identificador financeiro", () => {
+  const successor = replacement("000001", "000000");
+  successor.proposta.endosso_A.proposta_endosso_A.descricao_motivo_endosso =
+    "Vigência reduzida, prêmio já quitado preservado.";
+  const endorsements = [successor, cancellation("000002", "000000")];
+  const rows = [
+    billing("000000", "Total", "2026-10-31T18:30:00Z"),
+    billing("000001", "Total", "2026-11-05T18:30:00Z"),
+  ];
+  const approved = new Map([[
+    `${policy.slice(0, -6)}:000001`,
+    { predecessorNumber: "000000", cancellationNumber: "000002" },
+  ]]);
+  const result = buildFinancialReadModel(policies, endorsements, rows, {
+    ...options,
+    approvedPredecessors: approved,
+  });
+  assert.deepEqual(result.receipts.days, [{ date: "2026-10-31", usdCents: 10000, payments: 1 }]);
+  assert.equal(result.source.verifiedLinks, 1);
+  assert.equal(result.source.unresolvedBillingRows, 0);
+  const unreviewed = buildFinancialReadModel(policies, endorsements, rows, options);
+  assert.deepEqual(unreviewed.receipts.days, [{ date: "2026-11-05", usdCents: 10000, payments: 1 }]);
+  assert.equal(unreviewed.source.unresolvedBillingRows, 1);
+});
+
+test("confirmação do C exige alvo compatível e nenhum cancelamento concorrente", () => {
+  const successor = replacement("000001", "000000");
+  const approved = new Map([[
+    `${policy.slice(0, -6)}:000001`,
+    { predecessorNumber: "000000", cancellationNumber: "000002" },
+  ]]);
+  const rows = [
+    billing("000000", "Total", "2026-10-31T18:30:00Z"),
+    billing("000001", "Total", "2026-11-05T18:30:00Z"),
+  ];
+  for (const cancellations of [
+    [cancellation("000003", "000000")],
+    [cancellation("000002", "000001")],
+    [cancellation("000002", "000000"), cancellation("000003", "000000")],
+  ]) {
+    const result = buildFinancialReadModel(policies, [successor, ...cancellations], rows, {
+      ...options,
+      approvedPredecessors: approved,
+    });
+    assert.equal(result.source.verifiedLinks, 0);
+    assert.equal(result.receipts.status, "unavailable");
+  }
+});
+
 test("o C sem sucessor comprovado preserva baixa histórica isolada e não cria saldo", () => {
   const result = buildFinancialReadModel(policies, [cancellation("000001", "000000")], [
     billing("000000", "Total", "2026-10-30T18:30:00Z"),

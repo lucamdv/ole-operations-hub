@@ -282,7 +282,10 @@ export function ReceiptComparisonPanel({
         ))}
       </dl>
       <p className="text-xs leading-5 text-muted-foreground">
-        {initial ? `${forecastCaptureLabel(initial)}.` : "Sem expectativa registrada para o mês."}
+        {initial ? `${forecastCaptureLabel(initial)}.` : row.closingGap
+          ? "Sem posição certificada no fechamento do mês anterior."
+          : "Sem expectativa registrada para o mês."}
+        {row.referenceCapture && ` ${forecastCaptureLabel(row.referenceCapture)} disponível como referência.`}
         {initial?.capturedAt && (
           <> Registro em <time dateTime={initial.capturedAt}>{captureDay.format(new Date(initial.capturedAt))}</time>.</>
         )}

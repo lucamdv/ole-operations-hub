@@ -58,3 +58,49 @@ test("cohort matrix distinguishes future, unknown, and confirmed zero and bounds
     { status: "verified", retained: 2, recovered: 2, percent: 40 },
   ]);
 });
+
+
+test("an audit trend retains verified zeros, trims uncovered dates and marks gaps", async () => {
+  const { buildAuditTrend } = await import("../src/components/analytics/operational-coverage.ts");
+  assert.deepEqual(
+    buildAuditTrend([
+      { period: "2026-08", value: null },
+      { period: "2026-09", value: 0 },
+      { period: "2026-11", value: 25 },
+      { period: "2026-12", value: null },
+    ]),
+    {
+      first: "2026-09",
+      last: "2026-11",
+      observed: 2,
+      rows: [
+        { period: "2026-09", value: 0 },
+        { period: "2026-10", value: null },
+        { period: "2026-11", value: 25 },
+      ],
+    },
+  );
+  assert.deepEqual(buildAuditTrend([{ period: "2026-04", value: null }]), {
+    first: undefined,
+    last: undefined,
+    observed: 0,
+    rows: [],
+  });
+  const weekly = buildAuditTrend([
+    { period: "2026-10-26", value: 1 },
+    { period: "2026-11-02", value: 0 },
+    { period: "2026-11-16", value: 4 },
+  ]);
+  assert.deepEqual(weekly.rows.map(({ period, value }) => [period, value]), [
+    ["2026-10-26", 1], ["2026-11-02", 0], ["2026-11-09", null], ["2026-11-16", 4],
+  ]);
+});
+
+test("a territorial absence requires public counts that account for the entire parent", async () => {
+  const { territoriallyExhaustive } = await import("../src/components/analytics/geographic-coverage.ts");
+  assert.equal(territoriallyExhaustive(12, [7, null, 5]), true);
+  assert.equal(territoriallyExhaustive(12, [7, null, null]), false);
+  assert.equal(territoriallyExhaustive(null, [7, 5]), false);
+  assert.equal(territoriallyExhaustive(0, [null, null]), true);
+  assert.equal(territoriallyExhaustive(7, [7, 5, null]), false);
+});

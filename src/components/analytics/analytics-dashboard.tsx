@@ -229,7 +229,12 @@ export function AnalyticsDashboard({
   }
 
   return (
-    <div ref={workspace} className="analytics-workspace mx-auto w-full max-w-[1320px]">
+    <div
+      ref={workspace}
+      className="analytics-workspace mx-auto w-full"
+      data-analytics-area={tab}
+      data-expanded={expanded || undefined}
+    >
       <header
         className={cn("analytics-masthead", expanded && "hidden")}
       >
@@ -304,7 +309,7 @@ export function AnalyticsDashboard({
           <TabsContent
             key={area}
             value={area}
-            className="analytics-tab-body"
+            className="analytics-tab-body analytics-detail-body"
           >
             {!expanded && (
               <section className="analytics-area-lead" aria-label={sections[area].title}>

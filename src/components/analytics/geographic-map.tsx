@@ -42,10 +42,11 @@ interface GeographicMapProps {
   cityCode: string | null;
   territories: Record<string, GeographicTerritory>;
   values: Record<string, number | null>;
+  emptyTerritories: ReadonlySet<string>;
   maximum: number;
   display: "choropleth" | "intensity";
   location: string;
-  valueLabel: (value: number | null) => string;
+  valueLabel: (value: number | null, code: string) => string;
   onDrill: (code: string) => void;
 }
 
@@ -62,6 +63,7 @@ export function GeographicMap({
   cityCode,
   territories,
   values,
+  emptyTerritories,
   maximum,
   display,
   location,
@@ -339,6 +341,7 @@ export function GeographicMap({
           const territory = territories[code];
           const currentCity = code === cityCode;
           const value = values[code] ?? null;
+          const confirmedEmpty = emptyTerritories.has(code);
           const contextOnly = Boolean(cityCode && !currentCity && value === null);
           const fill = geographicFillLevel(value, maximum);
           const canSelect = Boolean(territory && !currentCity);
@@ -347,7 +350,11 @@ export function GeographicMap({
               <path
                 d={path}
                 data-geo-code={code}
-                fill={contextOnly || (display === "intensity" && fill > 0) ? "var(--geo-context-fill)" : `var(--geo-fill-${fill})`}
+                fill={
+                  contextOnly || confirmedEmpty || (display === "intensity" && fill > 0)
+                    ? "var(--geo-context-fill)"
+                    : `var(--geo-fill-${fill})`
+                }
                 fillRule="evenodd"
                 className={cn(
                   "geo-map-shape",
@@ -359,7 +366,7 @@ export function GeographicMap({
                 tabIndex={canSelect ? (activeCode === code ? 0 : -1) : undefined}
                 aria-label={
                   territory
-                    ? `${territoryName(territory)}, ${contextOnly ? "Abrir município" : valueLabel(value)}`
+                    ? `${territoryName(territory)}, ${contextOnly ? "Abrir município" : valueLabel(value, code)}`
                     : undefined
                 }
                 onPointerEnter={territory ? (event) => showTooltip(code, event) : undefined}
@@ -382,7 +389,7 @@ export function GeographicMap({
                 }
                 vectorEffect="non-scaling-stroke"
               />
-              {fill === 0 && !contextOnly && (
+              {fill === 0 && !contextOnly && !confirmedEmpty && (
                 <path
                   d={path}
                   fill={`url(#${patternId})`}
@@ -463,7 +470,7 @@ export function GeographicMap({
           <p className="mt-0.5 tabular-nums text-muted-foreground">
             {cityCode && hovered.code !== cityCode
               ? "Abrir município"
-              : valueLabel(values[hovered.code] ?? null)}
+              : valueLabel(values[hovered.code] ?? null, hovered.code)}
           </p>
         </div>
       )}

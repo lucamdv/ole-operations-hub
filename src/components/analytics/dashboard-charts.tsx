@@ -1448,7 +1448,13 @@ function GeographyChart({ aggregates, ...selection }: { aggregates: AnalyticsAgg
   return (
     <AnalyticsCard title="Inteligência Geográfica" actions={<ContractScopeFilter {...scope} />} className="shadow-none">
       <Suspense fallback={<EmptyChart text="Carregando mapa…" />}>
-        <GeographicIntelligence aggregates={aggregates.geography} contractStates={scope.states} />
+        <GeographicIntelligence
+          aggregates={aggregates.geography}
+          contractStates={scope.states}
+          portfolioCount={aggregates.geography?.referenceDate === aggregates.financialHealth.referenceDate
+            ? scopePortfolioStatus(aggregates.portfolioStatus, scope.states).totalPolicies
+            : null}
+        />
       </Suspense>
     </AnalyticsCard>
   );

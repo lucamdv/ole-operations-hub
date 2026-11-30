@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
 const pgliteModule = process.env.ENV_PGLITE_MODULE;
 const migrations = new URL("../supabase/migrations/", import.meta.url);
+
+test("productive history migration ships with the operational trigger disabled", async () => {
+  const names = await readdir(migrations);
+  const production = names.find((name) => name.endsWith("_analytics_prospective_history_production.sql"));
+  assert.ok(production);
+  assert.match(await readFile(new URL(production, migrations), "utf8"),
+    /ALTER TABLE public\.policy_sync_runs DISABLE TRIGGER analytics_enqueue_history_after_run/);
+});
 
 test("analytics prospective history on PostgreSQL 17", {
   skip: !pgliteModule && !process.env.ENV_REQUIRE_DATABASE_TESTS
@@ -34,9 +43,32 @@ test("analytics prospective history on PostgreSQL 17", {
   const migrationNames = (await readdir(migrations)).filter((name) =>
     /_env_01_homolog_schema\.sql$|_analytics_.*\.sql$/.test(name),
   ).sort();
+  const protectedCatalogFingerprint = async () => {
+    const catalog = (await db.query(`
+      SELECT c.relname, to_jsonb(c.relacl) AS acl, c.relrowsecurity AS rls,
+        (SELECT jsonb_agg(pg_get_indexdef(x.indexrelid) ORDER BY x.indexrelid)
+          FROM pg_index x WHERE x.indrelid = c.oid) AS indexes,
+        (SELECT jsonb_agg(pg_get_constraintdef(x.oid) ORDER BY x.oid)
+          FROM pg_constraint x WHERE x.conrelid = c.oid) AS constraints,
+        (SELECT jsonb_agg(to_jsonb(x) - 'oid' ORDER BY x.polname)
+          FROM pg_policy x WHERE x.polrelid = c.oid) AS policies,
+        (SELECT jsonb_agg(jsonb_build_array(tgenabled, pg_get_triggerdef(x.oid)) ORDER BY x.tgname)
+          FROM pg_trigger x WHERE x.tgrelid = c.oid AND x.tgname <> 'analytics_enqueue_history_after_run') AS triggers
+        FROM pg_class c
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+          AND (c.relname NOT LIKE 'analytics_%' AND c.relname <> 'original_emission_observations')
+        ORDER BY c.relname`)).rows;
+    return createHash("sha256").update(JSON.stringify(catalog)).digest("hex");
+  };
+  let protectedBefore;
   for (const name of migrationNames) {
+    if (name.endsWith("_analytics_prospective_history_production.sql")) {
+      protectedBefore = await protectedCatalogFingerprint();
+    }
     await db.exec(await readFile(new URL(name, migrations), "utf8"));
   }
+  assert.ok(protectedBefore, "Production preparation migration is included in the sequence");
+  assert.equal(await protectedCatalogFingerprint(), protectedBefore);
 
   const value = async (query, args) => (await db.query(query, args)).rows[0].value;
   const read = (section = "all") => value("SELECT homolog.analytics_read_history($1) AS value", [section]);
@@ -47,17 +79,19 @@ test("analytics prospective history on PostgreSQL 17", {
     [lease.runId, lease.leaseToken, JSON.stringify(position), JSON.stringify(events),
       forecast && JSON.stringify(forecast), nextForecast && JSON.stringify(nextForecast)],
   );
+  let runOrder = 0;
   const newRun = (status = "running", emissions = "running", billing = "running") => value(
     `INSERT INTO homolog.policy_sync_runs (created_at, status, emissoes_status, cobrancas_status)
-     VALUES (clock_timestamp(), $1, $2, $3) RETURNING id AS value`, [status, emissions, billing],
+     VALUES ('2025-10-01T12:00:00Z'::timestamptz + $4::integer * interval '1 second', $1, $2, $3)
+     RETURNING id AS value`, [status, emissions, billing, ++runOrder],
   );
   const terminal = (run, status, emissions = "success", billing = "success") => db.query(
     `UPDATE homolog.policy_sync_runs SET status = $2, emissoes_status = $3, cobrancas_status = $4,
        finished_at = clock_timestamp() WHERE id = $1`, [run, status, emissions, billing],
   );
-  // Set only the disposable lease's observation time so boundary cases are deterministic.
+  // Move the disposable terminal transition and observation together for day-boundary tests.
   const observeAt = (lease, time) => db.query(
-    "UPDATE homolog.analytics_history_jobs SET observed_at = $2 WHERE lease_token = $1", [lease.leaseToken, time],
+    "UPDATE homolog.analytics_history_jobs SET observed_at = $2, terminal_at = $2 WHERE lease_token = $1", [lease.leaseToken, time],
   );
   const position = (asOf, active = 1) => ({
     as_of: asOf, active_policies: active, suspended_policies: 0, cancelled_policies: 0,
@@ -70,6 +104,148 @@ test("analytics prospective history on PostgreSQL 17", {
     population: [{ key: "billing:TEST-POLICY:000000:1", dueDate: month, date: month, usdCents: amount }],
   });
   assert.deepEqual(await read(), { positions: [], forecasts: [], events: [], gaps: [] });
+
+  await t.test("production is read only until the database owner activates the outbox", async () => {
+    assert.equal(await value(`SELECT tgenabled AS value FROM pg_trigger
+      WHERE tgrelid = 'public.policy_sync_runs'::regclass AND tgname = 'analytics_enqueue_history_after_run'`), "D");
+    await db.exec("SET ROLE service_role");
+    assert.deepEqual(await value("SELECT public.analytics_read_history() AS value"),
+      { positions: [], forecasts: [], events: [], gaps: [] });
+    assert.equal(await value("SELECT public.analytics_claim_history() AS value"), null);
+    await assert.rejects(db.exec("ALTER TABLE public.policy_sync_runs ENABLE TRIGGER analytics_enqueue_history_after_run"), /must be owner/i);
+    await db.exec("RESET ROLE");
+  });
+
+  await t.test("production rehearses owner activation, certification, failure isolation and pause", async () => {
+    const enable = await readFile(new URL("../supabase/operations/analytics_prospective_history_enable.sql", import.meta.url), "utf8");
+    const pause = await readFile(new URL("../supabase/operations/analytics_prospective_history_pause.sql", import.meta.url), "utf8");
+    const privateSchema = "analytics_history_private";
+    const privateJobs = `${privateSchema}.analytics_history_jobs`;
+    const productionClaim = () => value("SELECT public.analytics_claim_history() AS value");
+    const productionRead = () => value("SELECT public.analytics_read_history() AS value");
+    const productionRun = (status = "success") => value(`
+      INSERT INTO public.policy_sync_runs (created_at,status,emissoes_status,cobrancas_status)
+      VALUES ('2025-10-01T12:00:00Z'::timestamptz + $2::integer * interval '1 second', $1, $1, $1)
+      RETURNING id AS value`, [status, ++runOrder]);
+    const productionFinish = (lease, day, events = [], opening = null, next = null) => value(
+      "SELECT public.analytics_finish_history($1,$2,$3::jsonb,$4::jsonb,$5::jsonb,$6::jsonb) AS value",
+      [lease.runId, lease.leaseToken, JSON.stringify(position(day)), JSON.stringify(events),
+        opening && JSON.stringify(opening), next && JSON.stringify(next)],
+    );
+    const setTimes = (lease, observedAt, terminalAt = observedAt) => db.query(`
+      UPDATE ${privateJobs} SET observed_at = $2, terminal_at = $3 WHERE lease_token = $1`,
+      [lease.leaseToken, observedAt, terminalAt]);
+
+    for (const role of ["anon", "authenticated", "service_role"]) {
+      assert.equal(await value("SELECT has_schema_privilege($1, $2, 'USAGE') AS value", [role, privateSchema]), false);
+      const grants = await value(`SELECT count(*)::int AS value FROM pg_proc p
+        WHERE pronamespace = 'public'::regnamespace AND proname IN (
+          'analytics_claim_history', 'analytics_finish_history', 'analytics_fail_history', 'analytics_read_history'
+        ) AND has_function_privilege($1, p.oid, 'EXECUTE')`, [role]);
+      assert.equal(grants, role === "service_role" ? 4 : 0);
+    }
+    const protectedTables = (await db.query(`SELECT c.relrowsecurity,
+      has_table_privilege('service_role', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS granted
+      FROM pg_class c WHERE c.relnamespace = $1::regnamespace AND c.relkind = 'r'`, [privateSchema])).rows;
+    assert.equal(protectedTables.length, 4);
+    assert.ok(protectedTables.every(({ relrowsecurity, granted }) => relrowsecurity && !granted));
+    for (const role of ["anon", "authenticated"]) {
+      await db.exec(`SET ROLE ${role}`);
+      await assert.rejects(productionRead(), /permission denied/i);
+      await db.exec("RESET ROLE");
+    }
+
+    await productionRun();
+    assert.equal(await value(`SELECT count(*)::int AS value FROM ${privateJobs}`), 0);
+    const running = await productionRun("running");
+    await assert.rejects(db.exec(enable), /wait for the current operational sync/i);
+    await db.exec("ROLLBACK");
+    await db.query("UPDATE public.policy_sync_runs SET status = 'cancelled' WHERE id = $1", [running]);
+    await db.exec(enable);
+    await db.exec(enable);
+
+    await db.exec("BEGIN");
+    await productionRun();
+    assert.equal(await value(`SELECT count(*)::int AS value FROM ${privateJobs}`), 1);
+    await db.exec("ROLLBACK");
+    assert.equal(await value(`SELECT count(*)::int AS value FROM ${privateJobs}`), 0);
+
+    const policy = await value(`INSERT INTO public.policies (numero_apolice, proposta)
+      VALUES ('ISOLATED-PRODUCTION', '{"fixture":"synthetic","cpf":"00000000000"}') RETURNING id AS value`);
+    const closeRun = await productionRun();
+    await db.query("UPDATE public.policy_sync_runs SET status = 'success' WHERE id = $1", [closeRun]);
+    await db.exec("SET ROLE service_role");
+    const closeLease = await productionClaim();
+    assert.equal(closeLease.runId, closeRun);
+    assert.deepEqual(closeLease.policies.map(({ id }) => id), [policy]);
+    assert.equal(await productionClaim(), null);
+    await db.exec("RESET ROLE");
+    assert.equal(await value(`SELECT count(*)::int AS value FROM ${privateJobs}`), 1);
+    await setTimes(closeLease, "2025-11-01T02:59:59Z");
+    const initial = forecast("2025-11-01", "2025-10-31", 500);
+    initial.population = Array.from({ length: 500 }, (_, index) => ({
+      key: `billing:ISOLATED-PRODUCTION:000000:${index + 1}`, dueDate: "2025-11-01", date: "2025-11-01", usdCents: 1,
+      raw: "excluded fixture field",
+    }));
+    const events = Array.from({ length: 100 }, (_, index) => {
+      const evidence = createHash("sha256").update(String(index)).digest("hex");
+      return { policy_id: index === 0 ? policy : `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        subject: `v1:${evidence}`, state: "ATIVA", evidence_key: evidence, cpf: "00000000000" };
+    });
+    await db.exec("SET ROLE service_role");
+    assert.equal(await productionFinish(closeLease, "2025-10-31", events, null, initial), "captured");
+    assert.equal(await productionFinish(closeLease, "2025-10-31", events, null, initial), "stale");
+    await db.exec("RESET ROLE");
+
+    await productionRun();
+    const secondClose = await productionClaim();
+    await setTimes(secondClose, "2025-11-01T02:59:59.950Z");
+    assert.equal(await productionFinish(secondClose, "2025-10-31", events, null, forecast("2025-11-01", "2025-10-31")), "captured");
+    const frozen = await productionRead();
+    assert.equal(frozen.positions.length, 1);
+    assert.equal(frozen.events.length, 100);
+    assert.equal(frozen.forecasts[0].run_id, closeRun);
+    assert.equal(frozen.forecasts[0].population.length, 500);
+    assert.equal(frozen.forecasts[0].basis, "prior_close");
+    assert.ok(!frozen.events.some((event) => "cpf" in event));
+    assert.ok(!frozen.forecasts[0].population.some((member) => "raw" in member));
+    await assert.rejects(db.exec(`TRUNCATE ${privateSchema}.analytics_prospective_events`), /immutable/i);
+
+    await productionRun();
+    const holdover = await productionClaim();
+    await setTimes(holdover, "2025-12-01T02:59:59Z", "2025-11-30T02:59:59Z");
+    assert.equal(await productionFinish(holdover, "2025-11-30", [], null, forecast("2025-12-01", "2025-11-30")), "captured");
+    await productionRun();
+    const afterMidnight = await productionClaim();
+    await setTimes(afterMidnight, "2025-12-01T03:00:01Z", "2025-12-01T02:59:59Z");
+    assert.equal(await productionFinish(afterMidnight, "2025-12-01", [], forecast("2025-12-01", "2025-12-01")), "captured");
+    assert.deepEqual((await productionRead()).forecasts.map(({ month, basis }) => [month, basis]),
+      [["2025-11-01", "prior_close"], ["2025-12-01", "opening"]]);
+
+    const broken = await productionRun("running");
+    await db.exec(`ALTER TABLE ${privateJobs} ADD CONSTRAINT synthetic_production_enqueue_failure
+      CHECK (run_id <> '${broken}') NOT VALID`);
+    await db.query(`UPDATE public.policy_sync_runs SET status = 'success',
+      emissoes_status = 'success', cobrancas_status = 'success' WHERE id = $1`, [broken]);
+    assert.equal(await value("SELECT status AS value FROM public.policy_sync_runs WHERE id = $1", [broken]), "success");
+    assert.equal(await productionClaim(), null);
+    await db.exec(`ALTER TABLE ${privateJobs} DROP CONSTRAINT synthetic_production_enqueue_failure`);
+
+    await productionRun();
+    const leaseAtPause = await productionClaim();
+    await db.exec(pause);
+    await db.exec(pause);
+    assert.equal(await productionClaim(), null);
+    assert.equal(await productionFinish(leaseAtPause, "2025-12-01"), "stale");
+    assert.equal((await productionRead()).gaps.at(-1).reason, "capture_paused");
+    assert.deepEqual((await productionRead()).events, frozen.events);
+    assert.equal(await protectedCatalogFingerprint(), protectedBefore);
+
+    const footprint = (await db.query(`SELECT relname, pg_total_relation_size(oid)::int AS bytes
+      FROM pg_class WHERE relnamespace = $1::regnamespace AND relkind = 'r' ORDER BY relname`, [privateSchema])).rows;
+    assert.ok(footprint.every(({ bytes }) => bytes > 0));
+    t.diagnostic(`Production fixture storage through pause, PostgreSQL heap + indexes + TOAST: ${JSON.stringify(footprint)}`);
+  });
 
   await t.test("history functions are callable exclusively by service_role and isolate sections", async () => {
     for (const role of ["anon", "authenticated", "service_role"]) {

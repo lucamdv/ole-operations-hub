@@ -13,12 +13,11 @@ export const getAnalyticsPortfolioHistory = createServerFn({ method: "GET" })
   .handler(async (): Promise<PortfolioHistory> => {
     const { portfolioPositionTable, prospectiveHistoryAccess } = await import("@/integrations/supabase/client.server");
     const table = portfolioPositionTable();
-    if (!table) return { available: false, positions: [] };
     const prospective = prospectiveHistoryAccess()?.read("all");
     const positions = new Map<string, PortfolioPosition>();
-    let legacyAvailable = true;
+    let legacyAvailable = Boolean(table);
     const size = 250;
-    for (let offset = 0; ; offset += size) {
+    for (let offset = 0; table; offset += size) {
       const { data, error } = await table
         .select(columns)
         .order("as_of")

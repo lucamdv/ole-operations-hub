@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { AnalyticsDataTable } from "./analytics-data-table";
+import { territoriallyExhaustive } from "./geographic-coverage";
 import { GeographicMap } from "./geographic-map";
 import type { PortfolioState } from "@/lib/analytics/contract-scope";
 import {
@@ -71,7 +72,7 @@ function asDate(value: string) {
 }
 
 function valueLabel(metric: GeographicMetric, value: number | null, small = false) {
-  if (value === null) return "Dado indisponível";
+  if (value === null) return "Sem informação";
   const kind = GEOGRAPHIC_METRICS[metric].format;
   if (kind === "usd")
     return `USD ${small ? compact.format(value / 100) : dollars.format(value / 100)}`;
@@ -82,11 +83,13 @@ function valueLabel(metric: GeographicMetric, value: number | null, small = fals
 interface GeographicIntelligenceProps {
   aggregates?: GeographicAnalytics;
   contractStates: readonly PortfolioState[];
+  portfolioCount?: number | null;
 }
 
 export function GeographicIntelligence({
   aggregates,
   contractStates,
+  portfolioCount = null,
 }: GeographicIntelligenceProps) {
   const [metric, setMetric] = useState<GeographicMetric>("capital");
   const [display, setDisplay] = useState<"choropleth" | "intensity">("choropleth");
@@ -232,6 +235,33 @@ export function GeographicIntelligence({
     : null;
   const resultIndex = Math.min(selectedResult, results.length - 1);
   const expanded = Boolean(searchOpen && search && results.length);
+  const emptyTerritories = useMemo(() => {
+    const empty = new Set<string>();
+    if (!aggregates || !contractStates.length || metric === "population") return empty;
+    const count = (code: string) => readGeographicMetric(aggregates, code, "policies", contractStates);
+    const allStatesCounted = territoriallyExhaustive(
+      portfolioCount,
+      stateList.map(({ code }) => count(code)),
+    );
+    if (allStatesCounted) {
+      for (const { code } of stateList) if (count(code) === null) empty.add(code);
+    }
+    if (location.state) {
+      const state = location.state;
+      const cities = cityList.filter(({ code }) => code.startsWith(state));
+      if (territoriallyExhaustive(empty.has(state) ? 0 : count(state), cities.map(({ code }) => count(code)))) {
+        for (const { code } of cities) if (count(code) === null) empty.add(code);
+      }
+    }
+    return empty;
+  }, [aggregates, contractStates, location.state, metric, portfolioCount]);
+  const absenceMessage = contractStates.length !== 1
+    ? "Sem apólices nas situações selecionadas nesta localidade"
+    : {
+        ATIVA: "Sem segurados ativos nesta localidade",
+        SUSPENSA: "Sem apólices suspensas nesta localidade",
+        CANCELADA: "Sem apólices canceladas nesta localidade",
+      }[contractStates[0]!];
 
   useEffect(() => {
     if (!focusLocation.current) return;
@@ -287,15 +317,29 @@ export function GeographicIntelligence({
     else navigate(code.slice(0, 2), code);
   }
 
+  const focusAbsent = Boolean(scopeCode && emptyTerritories.has(scopeCode));
+  const hasUnavailable = Object.entries(values).some(
+    ([code, value]) => value === null && !emptyTerritories.has(code),
+  );
   let message = "";
   if (!available) message = GEOGRAPHIC_METRICS[metric].description;
   else if (noScope) message = "Selecione ao menos uma situação contratual.";
   else if (metric !== "population" && !aggregates)
     message = "A posição da carteira está indisponível.";
-  else if (ranked.length === 0)
-    message = "Sem valor publicável no recorte. Dados ausentes e protegidos têm a mesma indicação.";
+  else if (metric === "delinquencyRate" && !contractStates.includes("ATIVA"))
+    message = "A taxa de inadimplência usa apólices ativas. Inclua essa situação para consultar a taxa.";
+  else if (!focusAbsent && hasUnavailable && ranked.length === 0)
+    message = "O recorte pode ter registros sem informação suficiente ou valores protegidos por privacidade.";
 
-  const labelValue = (value: number | null) => valueLabel(metric, value);
+  const labelValue = (value: number | null, code?: string) => {
+    if (value !== null) return valueLabel(metric, value);
+    if (code && emptyTerritories.has(code)) return absenceMessage;
+    if (!aggregates || !available || noScope || metric === "population" ||
+      (metric === "delinquencyRate" && !contractStates.includes("ATIVA"))) {
+      return "Sem informação";
+    }
+    return "Sem valor publicável";
+  };
   const metricLabel = GEOGRAPHIC_METRICS[metric].label;
   const format = GEOGRAPHIC_METRICS[metric].format;
   const exportRows = currentCity
@@ -311,7 +355,7 @@ export function GeographicIntelligence({
       ? []
       : [[name, format === "usd" ? value / 100 : format === "percent" ? value * 100 : value]],
   );
-  const hasUnavailable = Object.values(values).some((value) => value === null);
+  const hasAbsent = Object.keys(values).some((code) => emptyTerritories.has(code));
   const selectedTerritory = currentCity
     ? `${territoryName}, ${geographicStates[currentCity.code.slice(0, 2)].abbreviation}`
     : territoryName;
@@ -523,6 +567,7 @@ export function GeographicIntelligence({
             cityCode={currentCity?.code ?? null}
             territories={mapTerritories}
             values={heatValues}
+            emptyTerritories={emptyTerritories}
             maximum={heatMaximum}
             display={display}
             location={selectedTerritory}
@@ -576,7 +621,11 @@ export function GeographicIntelligence({
             {currentCity && (
               <>
                 <span className="geo-selected-key">
-                  <span aria-hidden="true" data-unavailable={focusValue === null || undefined} />
+                  <span
+                    aria-hidden="true"
+                    data-unavailable={(focusValue === null && !focusAbsent) || undefined}
+                    data-empty={focusAbsent || undefined}
+                  />
                   Município selecionado
                 </span>
                 <span className="geo-neighbor-key">
@@ -585,10 +634,16 @@ export function GeographicIntelligence({
                 </span>
               </>
             )}
+            {hasAbsent && (
+              <span className="geo-empty-key">
+                <span aria-hidden="true" />
+                Ausência comprovada
+              </span>
+            )}
             {hasUnavailable && (
               <span className="geo-unavailable-key">
                 <span aria-hidden="true" />
-                Dados indisponíveis
+                {labelValue(null)}
               </span>
             )}
           </div>
@@ -619,7 +674,7 @@ export function GeographicIntelligence({
             <dl className="geo-territory-indicator">
               <dt>{metricLabel}</dt>
               <dd className="tabular-nums" data-unavailable={focusValue === null || undefined}>
-                {labelValue(focusValue)}
+                {labelValue(focusValue, scopeCode)}
               </dd>
             </dl>
           )}
@@ -701,8 +756,10 @@ export function GeographicIntelligence({
                   {showAll ? "Mostrar os 7 primeiros" : `Mostrar ${ranked.length} territórios`}
                 </button>
               )}
-              {!message && ranked.length === 0 && (
-                <p className="geo-panel-message">Sem valores no recorte.</p>
+              {!message && !focusAbsent && ranked.length === 0 && (
+                <p className="geo-panel-message">
+                  {hasAbsent ? absenceMessage : "Sem informação"}
+                </p>
               )}
             </details>
           )}

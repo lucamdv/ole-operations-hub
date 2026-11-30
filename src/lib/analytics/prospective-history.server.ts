@@ -7,6 +7,7 @@ import { buildFinancialReadModel, receiptClosingPopulation, receiptProjectionEvi
 import { approvedHistoricalInsured, readInsuredCpf } from "./insured-identity.server.ts";
 import { policyStatusReader } from "./policy-status-reader.ts";
 import { prepareInitialReceiptForecast } from "./receipt-forecast-store.server.ts";
+import { contractEffectiveDate, EFFECTIVE_DATE_SOURCES, type EffectiveDateSource } from "./contract-effective-date.ts";
 
 type Policy = { id: string; numero_apolice: string; proposta: unknown };
 type Endorsement = Policy & { numero_endosso: string };
@@ -26,7 +27,7 @@ type ContractProof = {
   documentId: string;
   state: PortfolioState;
   effectiveOn: string;
-  source: "contract-register";
+  source: EffectiveDateSource;
 };
 
 export interface StoredEvent {
@@ -47,8 +48,9 @@ export function buildProspectiveCapture(
   claim: HistoryClaim,
   secret: string,
   thresholdDays: number,
-  approvedPredecessors?: ReadonlyMap<string, string>,
+  approvedPredecessors?: Parameters<typeof buildFinancialReadModel>[3]["approvedPredecessors"],
   proofs: readonly ContractProof[] = [],
+  coverageKey = "homolog-synchronized-v1",
 ) {
   if (Buffer.byteLength(secret) < 32) throw new Error("Chave de pseudonimização inválida.");
   const { policies, endorsements, billing, observedAt } = claim;
@@ -81,6 +83,12 @@ export function buildProspectiveCapture(
   }
 
   const documents = new Map([...policies, ...endorsements].map((row) => [row.id, row.numero_apolice]));
+  const documentsByNumber = new Map<string, Endorsement[]>();
+  for (const document of endorsements) {
+    const list = documentsByNumber.get(document.numero_apolice) ?? [];
+    list.push(document);
+    documentsByNumber.set(document.numero_apolice, list);
+  }
   const byPolicy = new Map<string, ContractProof[]>();
   for (const proof of proofs) {
     const current = byPolicy.get(proof.policyId) ?? [];
@@ -91,7 +99,7 @@ export function buildProspectiveCapture(
   const position = {
     as_of: asOf, active_policies: 0, suspended_policies: 0, cancelled_policies: 0,
     assessed_policies: 0, delinquent_policies: 0, threshold_days: thresholdDays,
-    coverage_key: "homolog-synchronized-v1",
+    coverage_key: coverageKey, population_count: policies.length, identified_count: insured.size,
   };
   const events = policies.map((policy) => {
     const number = policy.numero_apolice;
@@ -109,9 +117,10 @@ export function buildProspectiveCapture(
     const identity = insured.get(number);
     const subject = identity ? `v1:${createHmac("sha256", secret).update(`analytics-history\0${identity}`).digest("hex")}` : null;
     const candidates = (byPolicy.get(policy.id) ?? []).filter((proof) =>
-      proof.source === "contract-register" && proof.state === state &&
+      EFFECTIVE_DATE_SOURCES.includes(proof.source) && proof.state === state &&
       documents.get(proof.documentId) === number && isCivilDate(proof.effectiveOn) && proof.effectiveOn <= asOf);
-    const proof = candidates.length === 1 ? candidates[0] : null;
+    const proof = candidates.length === 1 ? candidates[0] : candidates.length === 0
+      ? contractEffectiveDate(documentsByNumber.get(number) ?? [], state, asOf) : null;
     const event = {
       policy_id: policy.id,
       subject,
@@ -172,9 +181,10 @@ export function summarizeProspectiveTransitions(events: readonly StoredEvent[]) 
     const states = [...statesByPolicy.values()].flat();
     const acquired = rows.map((row) => row.first_paid_on).filter(isCivilDate).sort()[0];
     const covered = acquired && states.every((row) => identityByPolicy.get(row.policy_id)?.size === 1 &&
-      row.effective_source === "contract-register" && isCivilDate(row.effective_on) &&
+      EFFECTIVE_DATE_SOURCES.some((source) => source === row.effective_source) && isCivilDate(row.effective_on) &&
       row.effective_on <= fortalezaDateKey(row.observed_at)) && [...statesByPolicy.values()].every((trail) =>
-        trail.every((row, index) => index === 0 || trail[index - 1]!.effective_on! < row.effective_on!));
+        trail.every((row, index) => index === 0 || (trail[index - 1]!.effective_on! < row.effective_on! &&
+          (row.state !== "ATIVA" || trail[index - 1]!.state === "ATIVA"))));
     if (!covered) {
       unresolved += 1;
       continue;

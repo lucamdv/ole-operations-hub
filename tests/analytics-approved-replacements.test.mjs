@@ -38,11 +38,24 @@ test("ambiente sem configuração própria e contexto produtivo em teste falham 
   );
 });
 
+test("configuração aprovada preserva o C específico para revisão de ordem documental", () => {
+  const cancellationNumber = "000006";
+  const env = {
+    ANALYTICS_APPROVED_REPLACEMENTS_DEVELOPMENT: JSON.stringify([{ ...approved[0], cancellationNumber }]),
+  };
+  assert.deepEqual(readApprovedPredecessors(env, context("development")).get(key), {
+    predecessorNumber: "000001",
+    cancellationNumber,
+  });
+});
+
 test("JSON inválido, elo invertido ou sucessora duplicada invalidam a configuração inteira", () => {
   for (const text of [
     "{",
     JSON.stringify([...approved, ...approved]),
     JSON.stringify([{ ...approved[0], predecessorNumber: "000006" }]),
+    JSON.stringify([{ ...approved[0], cancellationNumber: "000001" }]),
+    JSON.stringify([{ ...approved[0], cancellationNumber: "000005" }]),
   ]) {
     assert.equal(
       readApprovedPredecessors(

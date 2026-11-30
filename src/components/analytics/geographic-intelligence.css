@@ -396,10 +396,14 @@
   background: var(--geo-fill-4);
 }
 
-.geo-neighbor-key > span {
+.geo-neighbor-key > span,
+.geo-empty-key > span,
+.geo-selected-key > span[data-empty] {
   border: 1px solid var(--geo-context-line);
   background: var(--geo-context-fill);
 }
+
+.geo-selected-key > span[data-empty] { border-color: var(--geo-focus-outline); }
 
 .geo-zero-key > span {
   background: var(--geo-fill-1);

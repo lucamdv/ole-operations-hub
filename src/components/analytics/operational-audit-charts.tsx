@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import { AnalyticsDataTable } from "./analytics-data-table";
 import { ContextualFilters, PanelPeriodFields } from "./contextual-filters";
+import { buildAuditTrend } from "./operational-coverage";
 import { getAnalyticsOperationalAudit } from "@/lib/analytics-operational.functions";
 import type {
   OperationalAuditBounds,
@@ -20,6 +21,7 @@ import type {
 import { formatPanelPeriod, resolveRange, type DateRangeState } from "@/lib/analytics/date-filter";
 import { AUDIT_ERROR_GROUPS, KNOWN_AUDIT_ERROR_TYPES } from "@/lib/audit/error-groups";
 import { formatInt } from "@/lib/format";
+import "./operational-charts.css";
 
 const rateTitle = "Taxa de Inconsistências";
 const recurrenceTitle = "Reincidências por tipo de erro";
@@ -195,70 +197,78 @@ function AuditRequestState({ children, retry }: { children: ReactNode; retry?: (
 
 function AuditTrend({
   data,
-  value,
   name,
   percent,
 }: {
-  data: Array<{ period: string; ratePercent?: number | null; total?: number }>;
-  value: "ratePercent" | "total";
+  data: Array<{ period: string; value: number | null }>;
   name: string;
   percent?: boolean;
 }) {
-  if (data.length <= 1) {
-    return data[0] ? (
-      <p className="text-xs text-muted-foreground">
-        Um período com apuração · {chartDate(data[0].period)}
-      </p>
-    ) : null;
-  }
+  const { first, last, observed, rows } = buildAuditTrend(data);
+  if (!first || !last) return null;
+
+  const fullDate = (period: string) =>
+    period.length === 7 ? chartDate(period) : period.split("-").reverse().join("/");
+  const compact = observed <= 3;
   return (
-    <div className="h-[215px] min-w-0 sm:h-[245px]">
-      <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 12, right: 14, bottom: 0, left: 4 }}>
-          <CartesianGrid stroke="var(--border)" vertical={false} />
-          <XAxis
-            dataKey="period"
-            tickFormatter={chartDate}
-            tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-            tickLine={false}
-            axisLine={false}
-            minTickGap={24}
-          />
-          <YAxis
-            domain={percent ? [0, 100] : [0, "auto"]}
-            tickFormatter={(value: number) => (percent ? value + "%" : formatInt(value))}
-            tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-            tickLine={false}
-            axisLine={false}
-            width={42}
-            allowDecimals={false}
-          />
-          <Tooltip
-            labelFormatter={(period) => chartDate(String(period))}
-            formatter={(value) => [
-              typeof value !== "number" ? "—" : percent ? rateLabel(value) : countLabel(value),
-              name,
-            ]}
-            contentStyle={{
-              backgroundColor: "var(--surface-2)",
-              border: "1px solid var(--border)",
-              borderRadius: 8,
-              fontSize: 12,
-            }}
-          />
-          <Line
-            dataKey={value}
-            name={name}
-            type="linear"
-            stroke="var(--primary)"
-            strokeWidth={2}
-            dot={data.length <= 24 ? { r: 3 } : false}
-            connectNulls={false}
-            isAnimationActive={false}
-          />
-        </LineChart>
-      </ResponsiveContainer>
-    </div>
+    <figure className="min-w-0">
+      <figcaption className="analytics-observed-period">
+        {first === last
+          ? `Cobertura observada em ${fullDate(first)}`
+          : `Cobertura observada de ${fullDate(first)} a ${fullDate(last)} (${observed} períodos com apuração)`}
+        {rows.length > observed && ". Há lacunas entre as apurações."}
+      </figcaption>
+      {observed > 1 && (
+        <div className="analytics-operational-plot" data-compact={compact || undefined}>
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={rows} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+              <CartesianGrid stroke="var(--border)" vertical={false} />
+              <XAxis
+                dataKey="period"
+                tickFormatter={chartDate}
+                tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                tickLine={false}
+                axisLine={false}
+                minTickGap={24}
+              />
+              <YAxis
+                domain={percent ? [0, 100] : [0, "auto"]}
+                tickCount={compact ? 3 : 5}
+                tickFormatter={(value: number) => (percent ? value + "%" : formatInt(value))}
+                tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                tickLine={false}
+                axisLine={false}
+                width={42}
+                allowDecimals={false}
+              />
+              <Tooltip
+                labelFormatter={(period) => chartDate(String(period))}
+                formatter={(value) => [
+                  typeof value !== "number" ? "—" : percent ? rateLabel(value) : countLabel(value),
+                  name,
+                ]}
+                contentStyle={{
+                  backgroundColor: "var(--surface-2)",
+                  border: "1px solid var(--border)",
+                  borderRadius: 8,
+                  fontSize: 12,
+                }}
+              />
+              <Line
+                dataKey="value"
+                name={name}
+                type="linear"
+                stroke="var(--primary)"
+                strokeWidth={2}
+                dot={observed <= 24 || rows.length > observed ? { r: 3 } : false}
+                connectNulls={false}
+                isAnimationActive={false}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </figure>
   );
 }
 
@@ -287,7 +297,7 @@ export function InconsistencyRatePanel({ bounds }: { bounds?: OperationalAuditBo
   const rate = query.data?.rate;
   const total = rate?.total;
   return (
-    <div className="space-y-3">
+    <div className="analytics-audit-panel space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">Unidade auditada · Apólice por execução</p>
         <Controls {...controls} recurrence={false} />
@@ -300,13 +310,16 @@ export function InconsistencyRatePanel({ bounds }: { bounds?: OperationalAuditBo
         <AuditRequestState>Calculando o recorte da auditoria…</AuditRequestState>
       ) : (
         <>
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border border-border px-3 py-4 sm:grid-cols-4 sm:px-4">
+          <dl className="analytics-audit-metrics">
             <AuditMetric label="Taxa" value={rateLabel(total.ratePercent)} />
             <AuditMetric
               label="Apólices com achado"
               value={countLabel(total.audited ? total.inconsistent : null)}
             />
-            <AuditMetric label="Apólices auditadas" value={countLabel(total.audited)} />
+            <AuditMetric
+              label="Apólices auditadas"
+              value={countLabel(total.validRuns ? total.audited : null)}
+            />
             <AuditMetric
               label="Achados por apólice auditada"
               value={decimalLabel(total.findingsPerAudit)}
@@ -314,7 +327,7 @@ export function InconsistencyRatePanel({ bounds }: { bounds?: OperationalAuditBo
           </dl>
           {(total.partialRuns > 0 || total.skippedRuns > 0 || total.unmatchedFindingsRuns > 0) && (
             <p role="status" className="text-xs text-muted-foreground">
-              Cobertura parcial
+              Cobertura da auditoria
               {total.partialRuns > 0 &&
                 ` · ${formatInt(total.partialRuns)} ${total.partialRuns === 1 ? "execução parcial" : "execuções parciais"}`}
               {total.skippedRuns > 0 &&
@@ -325,10 +338,18 @@ export function InconsistencyRatePanel({ bounds }: { bounds?: OperationalAuditBo
           )}
           {total.ratePercent === null ? (
             <AuditRequestState>
-              Sem apólices auditadas com cobertura comprovada no período.
+              {total.validRuns > 0
+                ? "As execuções elegíveis registram zero apólices efetivamente auditadas."
+                : total.skippedRuns > 0
+                  ? "Sem contagens reconciliadas para calcular a taxa neste recorte."
+                  : "Sem execuções de auditoria concluídas no período."}
             </AuditRequestState>
           ) : (
-            <AuditTrend data={rate.periods} value="ratePercent" name="Taxa" percent />
+            <AuditTrend
+              data={rate.periods.map(({ period, ratePercent }) => ({ period, value: ratePercent }))}
+              name="Taxa"
+              percent
+            />
           )}
           <AnalyticsDataTable
             table={{
@@ -349,10 +370,10 @@ export function InconsistencyRatePanel({ bounds }: { bounds?: OperationalAuditBo
               rows: [
                 [
                   "Total",
-                  total.audited,
+                  total.validRuns ? total.audited : null,
                   total.audited ? total.inconsistent : null,
                   total.ratePercent,
-                  total.occurrences,
+                  total.validRuns ? total.occurrences : null,
                   total.findingsPerAudit,
                   total.validRuns,
                   total.partialRuns,
@@ -361,10 +382,10 @@ export function InconsistencyRatePanel({ bounds }: { bounds?: OperationalAuditBo
                 ],
                 ...rate.periods.map((row) => [
                   row.period,
-                  row.audited,
+                  row.validRuns ? row.audited : null,
                   row.audited ? row.inconsistent : null,
                   row.ratePercent,
-                  row.occurrences,
+                  row.validRuns ? row.occurrences : null,
                   row.findingsPerAudit,
                   row.validRuns,
                   row.partialRuns,
@@ -405,7 +426,7 @@ export function OperationalRecurrencePanel({ bounds }: { bounds?: OperationalAud
       (left, right) => right.total - left.total || left.label.localeCompare(right.label, "pt-BR"),
     );
   return (
-    <div className="space-y-3">
+    <div className="analytics-audit-panel space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">Ocorrência · Apólice, tipo e endosso</p>
         <Controls {...controls} recurrence />
@@ -420,7 +441,7 @@ export function OperationalRecurrencePanel({ bounds }: { bounds?: OperationalAud
         <AuditRequestState>Sem execuções concluídas no período.</AuditRequestState>
       ) : (
         <>
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="analytics-recurrence-breakdown">
             <div className="min-w-0">
               <dl className="grid grid-cols-2 gap-3 px-2">
                 <AuditMetric
@@ -429,7 +450,10 @@ export function OperationalRecurrencePanel({ bounds }: { bounds?: OperationalAud
                 />
                 <AuditMetric label="Execuções concluídas" value={countLabel(recurrence.runs)} />
               </dl>
-              <AuditTrend data={recurrence.periods} value="total" name="Reincidências" />
+              <AuditTrend
+                data={recurrence.periods.map(({ period, total }) => ({ period, value: total }))}
+                name="Reincidências"
+              />
             </div>
             <div className="min-w-0 rounded-lg border border-border p-3">
               <label className="grid gap-1 text-xs">

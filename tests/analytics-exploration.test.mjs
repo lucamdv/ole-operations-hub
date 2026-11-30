@@ -10,7 +10,7 @@ test("layout recupera preferências antigas e inclui módulos recém-disponívei
   assert.deepEqual(result.hidden, ["ageDistribution"]);
   const defaults = normalizeAnalyticsLayout(null).order;
   assert.deepEqual([...defaults].sort(), [...ANALYTICS_CHART_IDS].sort());
-  assert.deepEqual(defaults.slice(0, 3), ["cashForecast", "repasse", "collection"]);
+  assert.deepEqual(defaults.slice(0, 3), ["cashForecast", "collection", "delinquencyHistory"]);
 });
 
 test("reordenação mantém as demais áreas e conserva escolhas de visibilidade", () => {

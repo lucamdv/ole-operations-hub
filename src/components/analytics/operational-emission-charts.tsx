@@ -27,6 +27,7 @@ import {
   type IssuanceKind,
 } from "@/lib/analytics/operational-emissions";
 import { formatInt } from "@/lib/format";
+import "./operational-charts.css";
 
 type Bounds = { from: string | null; to: string | null };
 const issuanceTitle = "Emissões por mês e por tipo";
@@ -58,10 +59,22 @@ const tooltipStyle = {
 const formatCount = (value: unknown) => (typeof value === "number" ? formatInt(value) : "—");
 const boundLabel = (bounds: Bounds) =>
   formatRangeBadge({ preset: "custom", ...bounds }) ?? "Todo o período";
+const monthLabel = new Intl.DateTimeFormat("pt-BR", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+function describeRecordedMonths(first: string | undefined, last: string | undefined) {
+  if (!first || !last) return "Sem datas disponíveis na base.";
+  const label = (month: string) => monthLabel.format(new Date(month + "-01T12:00:00Z"));
+  return first === last ? `Registros datados em ${label(first)}.` :
+    `Registros datados entre ${label(first)} e ${label(last)}.`;
+}
 
 function Empty({ children }: { children: string }) {
   return (
-    <p className="grid min-h-44 place-items-center px-3 text-center text-sm text-muted-foreground">
+    <p className="rounded-md bg-surface-2 p-3 text-sm text-muted-foreground">
       {children}
     </p>
   );
@@ -80,6 +93,7 @@ export function OperationalIssuanceChart({
   const evidence = aggregates.observedIssuances;
   const observed = evidence?.months ?? [];
   const current = deriveOperationalIssuance(observed, bounds, granularity, kind, endorsement);
+  const compact = current.series.length <= 3;
   const availableEndorsements = Object.entries(ISSUANCE_CATEGORIES).filter(
     ([value]) =>
       value !== "apolices" &&
@@ -92,7 +106,7 @@ export function OperationalIssuanceChart({
         <div>
           <p className="text-xs text-muted-foreground">Emissões no recorte</p>
           <p className="text-xl font-semibold tabular-nums tracking-tight">
-            {evidence ? formatInt(current.total) : "—"}
+            {current.series.length ? formatInt(current.total) : "—"}
           </p>
         </div>
         <ContextualFilters
@@ -151,7 +165,7 @@ export function OperationalIssuanceChart({
       ) : current.total === 0 ? (
         <Empty>Sem emissões identificadas para esta seleção.</Empty>
       ) : (
-        <div className="h-[245px] min-w-0 sm:h-[272px]">
+        <div className="analytics-operational-plot" data-compact={compact || undefined}>
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart
               data={current.series}
@@ -170,6 +184,7 @@ export function OperationalIssuanceChart({
                 tickLine={false}
                 tick={tick}
                 width={40}
+                tickCount={compact ? 3 : 5}
                 allowDecimals={false}
               />
               <Tooltip formatter={formatCount} contentStyle={tooltipStyle} />
@@ -198,6 +213,11 @@ export function OperationalIssuanceChart({
             </ComposedChart>
           </ResponsiveContainer>
         </div>
+      )}
+      {evidence && (
+        <p className="analytics-observed-period">
+          {describeRecordedMonths(observed[0]?.month, observed.at(-1)?.month)}
+        </p>
       )}
       {!!evidence?.undated && (
         <p className="text-xs text-muted-foreground">
@@ -264,6 +284,16 @@ export function OperationalCorrectionHistogram({
     states,
     band,
   );
+  const compact = current.buckets.length <= 3;
+  let first: string | undefined;
+  let last: string | undefined;
+  for (const { state, correctionMonths } of aggregates.correctionsByPolicy) {
+    if (states && (!state || !states.includes(state))) continue;
+    for (const month of correctionMonths) {
+      if (!first || month < first) first = month;
+      if (!last || month > last) last = month;
+    }
+  }
   const statusLabel = states?.length
     ? states.map((state) => stateLabels[state]).join(", ")
     : states
@@ -315,7 +345,7 @@ export function OperationalCorrectionHistogram({
       {current.buckets.length === 0 ? (
         <Empty>Sem apólices para compor o histograma nesta seleção.</Empty>
       ) : (
-        <div className="h-[245px] min-w-0 sm:h-[272px]">
+        <div className="analytics-operational-plot" data-compact={compact || undefined}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={current.buckets} margin={{ top: 12, right: 16, bottom: 14, left: 4 }}>
               <CartesianGrid vertical={false} stroke="var(--border)" />
@@ -337,6 +367,7 @@ export function OperationalCorrectionHistogram({
                 tickLine={false}
                 tick={tick}
                 width={40}
+                tickCount={compact ? 3 : 5}
                 allowDecimals={false}
               />
               <Tooltip
@@ -356,6 +387,7 @@ export function OperationalCorrectionHistogram({
           </ResponsiveContainer>
         </div>
       )}
+      <p className="analytics-observed-period">{describeRecordedMonths(first, last)}</p>
       <p className="text-xs text-muted-foreground">
         {formatInt(current.totalPolicies)} apólices na distribuição
         {current.excludedUnknownDate > 0 && (

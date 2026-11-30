@@ -1,5 +1,7 @@
 import { policyDocumentSequence } from "../policies/status.ts";
 
+export type ApprovedPredecessor = string | { predecessorNumber: string; cancellationNumber: string };
+
 export interface DocumentLineageSignal {
   policyNumber: string;
   documentNumber: string | null | undefined;
@@ -8,7 +10,7 @@ export interface DocumentLineageSignal {
   cancelledDocumentNumber?: string | null;
   cancellationType?: string | null;
   /** Referência do A confirmada pelo Product Owner e provida no servidor. */
-  approvedPredecessor?: string;
+  approvedPredecessor?: ApprovedPredecessor;
 }
 
 export interface DocumentReplacementEdge {
@@ -139,7 +141,7 @@ function selectCancellation(
   return { evidence: { id, sequence: document.sequence, replacement, conflict }, targets };
 }
 
-/** Resolves document versions from an explicit A reference and a compatible preceding C. */
+/** Resolves document versions from an explicit A reference and a compatible C. */
 export function buildDocumentLineage(signals: readonly DocumentLineageSignal[]): DocumentLineage {
   const documents = new Map<string, DocumentEvidence>();
   for (const signal of signals) {
@@ -177,6 +179,7 @@ export function buildDocumentLineage(signals: readonly DocumentLineageSignal[]):
   for (const [id, document] of documents) {
     if (!document.types.has("A")) continue;
     const targets = new Set<string>();
+    const approvedCancellations = new Set<string>();
     let describedReplacement = false;
     let approvedReplacement = false;
     let regularDescription = false;
@@ -189,18 +192,28 @@ export function buildDocumentLineage(signals: readonly DocumentLineageSignal[]):
       regularDescription ||= !!description && !references.mentioned;
       invalid ||= references.invalid;
       for (const target of references.targets) targets.add(target);
-      if (signal.approvedPredecessor !== undefined) {
+      const approved = signal.approvedPredecessor;
+      if (approved !== undefined) {
         approvedReplacement = true;
-        const target = documentLineageId(signal.policyNumber, signal.approvedPredecessor);
+        const sequence = typeof approved === "string" ? approved : approved.predecessorNumber;
+        const target = documentLineageId(signal.policyNumber, sequence);
         if (target) targets.add(target);
         else invalid = true;
+        if (typeof approved !== "string") {
+          const cancellation = documentLineageId(signal.policyNumber, approved.cancellationNumber);
+          if (cancellation) approvedCancellations.add(cancellation);
+          else invalid = true;
+        }
       }
     }
     if (!describedReplacement && !approvedReplacement) continue;
 
     const [predecessorId] = targets;
     const conflict =
-      document.types.size !== 1 || (describedReplacement && regularDescription) || targets.size > 1;
+      document.types.size !== 1 ||
+      (describedReplacement && regularDescription) ||
+      targets.size > 1 ||
+      approvedCancellations.size > 1;
     if (conflict || invalid || !predecessorId) {
       const issue = conflict ? "conflicting-evidence" : "invalid-reference";
       flag(id, issue);
@@ -215,13 +228,17 @@ export function buildDocumentLineage(signals: readonly DocumentLineageSignal[]):
       continue;
     }
 
-    const preceding = (cancellationsByTarget.get(predecessorId) ?? []).filter(
-      (cancellation) => cancellation.sequence < document.sequence,
-    );
-    const [cancellation] = preceding;
+    const sourceCancellations = cancellationsByTarget.get(predecessorId) ?? [];
+    const [approvedCancellation] = approvedCancellations;
+    // A ordem excepcional exige o C exato do dossiê e um único cancelamento na fonte.
+    const eligible = approvedCancellation
+      ? sourceCancellations
+      : sourceCancellations.filter((cancellation) => cancellation.sequence < document.sequence);
+    const [cancellation] = eligible;
     if (
       !cancellation ||
-      preceding.length !== 1 ||
+      eligible.length !== 1 ||
+      (approvedCancellation !== undefined && approvedCancellation !== cancellation.id) ||
       cancellation.conflict ||
       !cancellation.replacement
     ) {

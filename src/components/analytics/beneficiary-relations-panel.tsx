@@ -22,12 +22,14 @@ const percent = new Intl.NumberFormat("pt-BR", {
 
 function BeneficiaryRanking({
   title,
+  unit,
   base,
   empty,
   rows,
   barClassName,
 }: {
   title: string;
+  unit: string;
   base: string;
   empty: string;
   rows: BeneficiaryRelationRow[];
@@ -40,33 +42,44 @@ function BeneficiaryRanking({
       <h3 id={titleId} className="text-sm font-semibold">
         {title}
       </h3>
-      <p className="mb-4 mt-1 text-xs leading-5 text-muted-foreground">{base}</p>
+      <p className="mb-3 mt-1 text-xs leading-5 text-muted-foreground">{base}</p>
       {rows.length === 0 ? (
         <p className="py-3 text-xs text-muted-foreground">{empty}</p>
       ) : (
-        <ol aria-labelledby={titleId} className="space-y-3.5">
-          {rows.map(({ relation, label, count, share }) => (
-            <li
-              key={relation}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1"
-            >
-              <span className="text-xs leading-5">{label}</span>
-              <span className="whitespace-nowrap text-right text-xs tabular-nums">
-                <span className="font-semibold">{formatInt(count)}</span>
-                <span className="pl-2 text-muted-foreground">{percent.format(share)}</span>
-              </span>
-              <div
-                aria-hidden="true"
-                className="col-span-2 h-2 overflow-hidden rounded-full bg-surface-2"
+        <>
+          <div
+            aria-hidden="true"
+            className="mb-2 flex justify-between border-b border-border pb-1 text-xs text-muted-foreground"
+          >
+            <span>Parentesco</span>
+            <span>{unit} / % da base</span>
+          </div>
+          <ol aria-labelledby={titleId} className="space-y-2.5">
+            {rows.map(({ relation, label, count, share }) => (
+              <li
+                key={relation}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1"
               >
+                <span className="text-xs leading-5">{label}</span>
+                <span className="whitespace-nowrap text-right text-xs tabular-nums">
+                  <span className="font-semibold">{formatInt(count)}</span>
+                  <span className="sr-only"> {unit.toLocaleLowerCase("pt-BR")}, </span>
+                  <span className="inline-block min-w-[4rem] pl-2 text-muted-foreground">{percent.format(share)}</span>
+                  <span className="sr-only"> da base</span>
+                </span>
                 <div
-                  className={cn("h-full rounded-full", barClassName)}
-                  style={{ width: `${share * 100}%` }}
-                />
-              </div>
-            </li>
-          ))}
-        </ol>
+                  aria-hidden="true"
+                  className="col-span-2 h-1.5 overflow-hidden rounded-full bg-surface-2"
+                >
+                  <div
+                    className={cn("h-full rounded-full", barClassName)}
+                    style={{ width: `${share * 100}%` }}
+                  />
+                </div>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
     </section>
   );
@@ -89,7 +102,7 @@ export function BeneficiaryRelationsPanel({
 
   return (
     <div className="@container">
-      <p aria-live="polite" className="mb-5 text-xs leading-5 text-muted-foreground">
+      <p aria-live="polite" className="mb-3 text-xs leading-5 text-muted-foreground">
         {emptyScope ? (
           "Selecione ao menos uma situação contratual."
         ) : hasPolicies ? (
@@ -104,16 +117,18 @@ export function BeneficiaryRelationsPanel({
       </p>
 
       {hasPolicies && (
-        <div className="grid gap-6 @2xl:grid-cols-2 @2xl:gap-8">
+        <div className="grid gap-5 @2xl:grid-cols-2 @2xl:gap-7">
           <BeneficiaryRanking
             title="Beneficiários por parentesco"
+            unit="Beneficiários"
             base={`Base de ${formatInt(summary.identifiedBeneficiaries)} ${summary.identifiedBeneficiaries === 1 ? "beneficiário identificado" : "beneficiários identificados"} por apólice.`}
             empty="Nenhum beneficiário com identidade disponível."
             rows={summary.beneficiaries}
             barClassName="bg-primary/85"
           />
           <BeneficiaryRanking
-            title="Apólices por parentesco"
+            title="Apólices com beneficiário por parentesco"
+            unit="Apólices"
             base={`Base de ${formatInt(summary.eligiblePolicies)} ${summary.eligiblePolicies === 1 ? "apólice elegível" : "apólices elegíveis"}. Uma apólice pode aparecer em várias relações.`}
             empty="Nenhum beneficiário registrado no recorte."
             rows={summary.policies}
@@ -124,15 +139,17 @@ export function BeneficiaryRelationsPanel({
       {[
         {
           title: "Beneficiários por parentesco",
+          unit: "Beneficiários",
           base: summary.identifiedBeneficiaries,
           rows: summary.beneficiaries,
         },
         {
-          title: "Apólices por parentesco",
+          title: "Apólices com beneficiário por parentesco",
+          unit: "Apólices",
           base: summary.eligiblePolicies,
           rows: summary.policies,
         },
-      ].map(({ title, base, rows }) => (
+      ].map(({ title, unit, base, rows }) => (
         <AnalyticsDataTable
           key={title}
           table={{
@@ -142,7 +159,7 @@ export function BeneficiaryRelationsPanel({
               "Posição em " + referenceDate,
               "Base: " + base,
             ],
-            columns: ["Parentesco", "Quantidade", "Participação (%)"],
+            columns: ["Parentesco", unit, "Participação (%)"],
             rows: rows.map(({ label, count, share }) => [label, count, share * 100]),
           }}
         />

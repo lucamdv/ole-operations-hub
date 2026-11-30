@@ -55,6 +55,8 @@ interface ReceiptCurvePoint {
 export interface ReceiptForecastComparison {
   month: string;
   initial: ForecastValue | null;
+  closingGap?: true;
+  referenceCapture?: ForecastValue;
   revised: ForecastValue | null;
   remaining: ForecastValue | null;
   remainingInCohort: boolean;
@@ -133,16 +135,16 @@ function publicForecast({ asOf, usdCents, estimatedUsdCents, status, thresholdDa
 
 export async function readInitialReceiptForecasts(): Promise<InitialForecast[]> {
   const table = receiptForecastSnapshotTable();
-  if (!table) return [];
   const history = prospectiveHistoryAccess()?.read("forecasts");
-  const { data, error } = await table.select(populationColumns).order("month", { ascending: false });
-  let rows: SnapshotRow[] = data ?? [];
-  if (error) {
+  let rows: SnapshotRow[] = [];
+  if (table) {
+    const { data, error } = await table.select(populationColumns).order("month", { ascending: false });
+    rows = data ?? [];
     // Pilotos que aplicaram somente a primeira migração ainda podem ler a expectativa agregada.
-    if (error.code === "42703" || error.code === "PGRST204") {
+    if (error?.code === "42703" || error?.code === "PGRST204") {
       const previous = await table.select(snapshotColumns).order("month", { ascending: false });
       rows = previous.data ?? [];
-    } else if (error.code !== "PGRST205" && error.code !== "42P01") {
+    } else if (error && error.code !== "PGRST205" && error.code !== "42P01") {
       console.error("[Analytics] Leitura da expectativa inicial indisponível", error.code);
     }
   }
@@ -418,11 +420,21 @@ export function compareReceiptForecastMonths(
   evidence: ComparisonEvidence,
   initial: readonly (Omit<InitialForecast, "population"> & { population?: ForecastMember[] | null })[],
   thresholdDays: number,
+  { requirePriorClose = false } = {},
 ): ReceiptForecastComparison[] {
   const { asOf, forecast, receipts } = evidence;
   const initialByMonth = new Map<string, InitialForecast>();
+  const referenceByMonth = new Map<string, ForecastValue>();
   for (const value of initial) {
-    if (value.asOf <= asOf) initialByMonth.set(value.month, { ...value, population: value.population ?? null });
+    if (value.asOf > asOf) continue;
+    const certified = value.captureBasis === "prior_close" && value.status === "complete" &&
+      value.estimatedUsdCents === 0 && value.population && isCivilDate(value.asOf) &&
+      Date.parse(`${value.month}-01`) - Date.parse(value.asOf) === 86_400_000;
+    if (certified || (!requirePriorClose && !value.captureBasis && !initialByMonth.has(value.month))) {
+      initialByMonth.set(value.month, { ...value, population: value.population ?? null });
+    } else if (!referenceByMonth.has(value.month) && value.captureBasis !== "prior_close") {
+      referenceByMonth.set(value.month, publicForecast(value));
+    }
   }
   const revisedByMonth = new Map(forecast.months.map((value) => [value.month, value]));
   const paidByMonth = new Map<string, { total: number; days: Map<string, number> }>();
@@ -437,6 +449,7 @@ export function compareReceiptForecastMonths(
 
   const months = new Set([
     ...initialByMonth.keys(),
+    ...referenceByMonth.keys(),
     ...revisedByMonth.keys(),
     ...paidByMonth.keys(),
   ]);
@@ -444,6 +457,8 @@ export function compareReceiptForecastMonths(
   return [...months].sort().map((month) => {
     const position = revisedByMonth.get(month);
     const baseline = initialByMonth.get(month);
+    const referenceCapture = referenceByMonth.get(month);
+    const closingGap = !baseline && month <= asOf.slice(0, 7) && (requirePriorClose || Boolean(referenceCapture));
     const paid =
       paidByMonth.get(month)?.total ??
       (month === asOf.slice(0, 7) && receipts.status === "complete" ? 0 : null);
@@ -465,6 +480,7 @@ export function compareReceiptForecastMonths(
     return {
       month,
       initial: baseline ? publicForecast(baseline) : null,
+      ...(closingGap && { closingGap: true as const, ...(referenceCapture && { referenceCapture }) }),
       ...comparison,
       realized,
     };
