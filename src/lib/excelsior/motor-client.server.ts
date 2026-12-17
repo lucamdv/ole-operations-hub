@@ -3,12 +3,7 @@ import {
   assertProductionExternalAccess,
   getOperationalContext,
 } from "../environment/context.server";
-
-// The public api.sistemaexcelsior.com.br hostname is protected by Cloudflare and
-// rejects requests coming from Vercel with HTTP 403. The Azure hostname reaches
-// the same Excelsior services directly and exposes every MOTOR endpoint used
-// below, so all server-to-server traffic must use it.
-const DEFAULT_SERVICES_BASE_URL = "https://servicos-excelsior-prod.azure-api.net";
+import { resolveExcelsiorApiOrigin } from "./api-origin.ts";
 
 interface MotorClientConfig {
   username: string;
@@ -22,14 +17,6 @@ interface MotorClientConfig {
 function positiveInteger(value: string | undefined, fallback: number) {
   const parsed = Number.parseInt(value ?? "", 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-function secureBaseUrl(value: string | undefined, fallback: string, variableName: string) {
-  const url = new URL(value || fallback);
-  if (url.protocol !== "https:") {
-    throw new Error(`${variableName} deve usar HTTPS.`);
-  }
-  return url.toString().replace(/\/$/, "");
 }
 
 export function getExcelsiorMotorConfig(): MotorClientConfig {
@@ -48,13 +35,9 @@ export function getExcelsiorMotorConfig(): MotorClientConfig {
   return {
     username: username!,
     password: password!,
-    // EXCELSIOR_CONTRACTS_BASE_URL is kept as a backwards-compatible alias so
-    // the production deployment starts using the direct host without an env
-    // migration. EXCELSIOR_SERVICES_BASE_URL is the canonical name going forward.
-    servicesBaseUrl: secureBaseUrl(
-      process.env.EXCELSIOR_SERVICES_BASE_URL ?? process.env.EXCELSIOR_CONTRACTS_BASE_URL,
-      DEFAULT_SERVICES_BASE_URL,
-      "EXCELSIOR_SERVICES_BASE_URL",
+    servicesBaseUrl: resolveExcelsiorApiOrigin(
+      process.env.EXCELSIOR_SERVICES_BASE_URL,
+      process.env.EXCELSIOR_CONTRACTS_BASE_URL,
     ),
     systemId: process.env.EXCELSIOR_SYSTEM_ID?.trim() || "1009",
     requestTimeoutMs,
@@ -138,6 +121,7 @@ export class ExcelsiorMotorClient {
       try {
         response = await fetch(url, {
           ...init,
+          redirect: "error",
           headers: { Accept: "application/json", ...init.headers },
           signal: AbortSignal.timeout(timeoutMs),
         });

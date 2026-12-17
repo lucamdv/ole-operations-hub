@@ -1,3 +1,7 @@
+import type { PortfolioState } from "./contract-scope.ts";
+
+export type { PortfolioState } from "./contract-scope.ts";
+
 export interface BillingHealthRow {
   numero_apolice: string;
   numero_endosso: string;
@@ -44,8 +48,6 @@ export interface HistogramBucket {
   count: number;
 }
 
-export type PortfolioState = "ATIVA" | "CANCELADA" | "SUSPENSA";
-
 export interface PortfolioCoverageInput {
   code: string | null;
   name: string;
@@ -91,6 +93,7 @@ export interface PortfolioAnalytics {
   status: PortfolioStatusSummary;
   policyAges: PolicyAgePoint[];
   coveragePremiums: CoveragePremiumPoint[];
+  coveragePremiumsByState: Record<PortfolioState, CoveragePremiumPoint[]>;
 }
 
 const DAY_MS = 86_400_000;
@@ -314,7 +317,7 @@ export function ageAtDate(
 
 /**
  * Consolida somente dados não identificáveis usados pelos painéis da carteira.
- * Prêmio por cobertura considera apólices ativas e linhas de prêmio positivo.
+ * Particiona prêmio por situação contratual e mantém a série legada de ativas.
  */
 export function derivePortfolioAnalytics(
   policies: PortfolioPolicyInput[],
@@ -327,7 +330,12 @@ export function derivePortfolioAnalytics(
     totalPolicies: policies.length,
   };
   const policyAges: PolicyAgePoint[] = [];
-  const coverageBuckets = new Map<string, CoveragePremiumPoint & { policyNumbers: Set<string> }>();
+  type CoverageBuckets = Map<string, CoveragePremiumPoint & { policyNumbers: Set<string> }>;
+  const bucketsByState: Record<PortfolioState, CoverageBuckets> = {
+    ATIVA: new Map(),
+    SUSPENSA: new Map(),
+    CANCELADA: new Map(),
+  };
 
   for (const policy of policies) {
     if (policy.state === "CANCELADA") status.cancelledPolicies += 1;
@@ -336,7 +344,7 @@ export function derivePortfolioAnalytics(
 
     const age = ageAtDate(policy.birthDate, referenceDate);
     if (age !== null) policyAges.push({ state: policy.state, age });
-    if (policy.state !== "ATIVA") continue;
+    const coverageBuckets = bucketsByState[policy.state];
 
     for (const coverage of policy.coverages) {
       let excelsiorUsd = 0;
@@ -376,23 +384,34 @@ export function derivePortfolioAnalytics(
     }
   }
 
-  const coveragePremiums = Array.from(coverageBuckets.values(), (bucket) => ({
-    code: bucket.code,
-    coverage: bucket.coverage,
-    month: bucket.month,
-    premiumUsd: round2(bucket.premiumUsd),
-    excelsiorUsd: round2(bucket.excelsiorUsd),
-    oleUsd: round2(bucket.oleUsd),
-    brokerageUsd: round2(bucket.brokerageUsd),
-    policies: bucket.policyNumbers.size,
-  })).sort(
-    (left, right) =>
-      (left.month ?? "").localeCompare(right.month ?? "") ||
-      right.premiumUsd - left.premiumUsd ||
-      left.coverage.localeCompare(right.coverage, "pt-BR"),
-  );
+  const finish = (buckets: CoverageBuckets) =>
+    Array.from(buckets.values(), (bucket) => ({
+      code: bucket.code,
+      coverage: bucket.coverage,
+      month: bucket.month,
+      premiumUsd: round2(bucket.premiumUsd),
+      excelsiorUsd: round2(bucket.excelsiorUsd),
+      oleUsd: round2(bucket.oleUsd),
+      brokerageUsd: round2(bucket.brokerageUsd),
+      policies: bucket.policyNumbers.size,
+    })).sort(
+      (left, right) =>
+        (left.month ?? "").localeCompare(right.month ?? "") ||
+        right.premiumUsd - left.premiumUsd ||
+        left.coverage.localeCompare(right.coverage, "pt-BR"),
+    );
 
-  return { status, policyAges, coveragePremiums };
+  const coveragePremiumsByState = {
+    ATIVA: finish(bucketsByState.ATIVA),
+    SUSPENSA: finish(bucketsByState.SUSPENSA),
+    CANCELADA: finish(bucketsByState.CANCELADA),
+  };
+  return {
+    status,
+    policyAges,
+    coveragePremiums: coveragePremiumsByState.ATIVA,
+    coveragePremiumsByState,
+  };
 }
 
 /** Intervalos etários alinhados e adaptados à dispersão real da carteira. */

@@ -3,10 +3,12 @@
 // Use this for admin operations in server functions and server routes only.
 // For user-authenticated queries (with RLS), use the auth middleware instead.
 import { createClient } from "@supabase/supabase-js";
-import type { Database } from "./types";
+import type { Database, Json } from "./types";
+import type { PortfolioPosition } from "../../lib/analytics/portfolio-history";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EnvironmentDatabase } from "./environment-types";
 import { createScopedAccess } from "../../lib/environment/access.ts";
+import { resolveHistoryAccess } from "../../lib/analytics/prospective-history-scope.ts";
 import {
   getOperationalContext,
   assertProductionIdentityMutation,
@@ -66,6 +68,86 @@ export const supabaseAdmin: Pick<SupabaseClient<Database>, "from" | "rpc" | "aut
 /** Internal service-only registry. Never exposed by the operational access facade. */
 export function executionRegistry() {
   return rawAdmin().schema("homolog").from("execution_contexts");
+}
+
+type ReceiptForecastSnapshotRow = {
+  month: string;
+  as_of: string;
+  captured_at: string;
+  threshold_days: number;
+  regular_usd_cents: number;
+  at_risk_usd_cents: number;
+  estimated_usd_cents: number;
+  status: "complete" | "partial";
+  population: Json | null;
+};
+
+type ReceiptForecastDatabase = {
+  homolog: {
+    Tables: {
+      analytics_portfolio_positions: {
+        Row: PortfolioPosition & { captured_at: string };
+        Insert: PortfolioPosition;
+        Update: never;
+        Relationships: [];
+      };
+      analytics_receipt_forecast_snapshots: {
+        Row: ReceiptForecastSnapshotRow;
+        Insert: Omit<ReceiptForecastSnapshotRow, "captured_at" | "population"> & {
+          population?: Json | null;
+        };
+        Update: never;
+        Relationships: [];
+      };
+    };
+    Views: Record<never, never>;
+    Functions: {
+      analytics_claim_history: { Args: Record<never, never>; Returns: Json };
+      analytics_finish_history: {
+        Args: { p_run_id: string; p_lease: string; p_position: Json; p_events: Json;
+          p_forecast: Json; p_next_forecast: Json };
+        Returns: string;
+      };
+      analytics_fail_history: { Args: { p_run_id: string; p_lease: string }; Returns: boolean };
+      analytics_read_history: {
+        Args: { p_section: "positions" | "forecasts" | "events" | "gaps" | "all" };
+        Returns: Json;
+      };
+    };
+  };
+};
+
+/** Internal pilot storage. The current operational context must already point to homolog. */
+export function receiptForecastSnapshotTable() {
+  const { schema, scope, environment } = getOperationalContext();
+  if (schema !== "homolog" || scope !== "homolog" || environment === "production") return null;
+  const client = rawAdmin() as unknown as SupabaseClient<ReceiptForecastDatabase, "homolog">;
+  return client.schema(schema).from("analytics_receipt_forecast_snapshots");
+}
+
+/** Analytics-owned, immutable, test-only positions. */
+export function portfolioPositionTable() {
+  const { schema, scope, environment } = getOperationalContext();
+  if (schema !== "homolog" || scope !== "homolog" || environment === "production") return null;
+  const client = rawAdmin() as unknown as SupabaseClient<ReceiptForecastDatabase, "homolog">;
+  return client.schema(schema).from("analytics_portfolio_positions");
+}
+
+/** Service-only facade. Production is unavailable until its separate runtime gate is enabled. */
+export function prospectiveHistoryAccess() {
+  const target = resolveHistoryAccess(getOperationalContext(), process.env);
+  if (!target) return null;
+  type HistoryDatabase = ReceiptForecastDatabase & { public: ReceiptForecastDatabase["homolog"] };
+  const client = (rawAdmin() as unknown as SupabaseClient<HistoryDatabase, "homolog">).schema(target.schema);
+  return {
+    claim: () => client.rpc("analytics_claim_history").abortSignal(AbortSignal.timeout(5_000)),
+    finish: (args: ReceiptForecastDatabase["homolog"]["Functions"]["analytics_finish_history"]["Args"]) =>
+      client.rpc("analytics_finish_history", args).abortSignal(AbortSignal.timeout(5_000)),
+    fail: (p_run_id: string, p_lease: string) => client.rpc("analytics_fail_history", { p_run_id, p_lease })
+      .abortSignal(AbortSignal.timeout(2_000)),
+    read: (section: ReceiptForecastDatabase["homolog"]["Functions"]["analytics_read_history"]["Args"]["p_section"]) =>
+      client.rpc("analytics_read_history", { p_section: section }).abortSignal(AbortSignal.timeout(4_000)),
+  };
 }
 
 /** Auditing real policies may read these four public sources, but never obtain a public writer. */

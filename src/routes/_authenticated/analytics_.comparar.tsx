@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  CopyPlus,
   Download,
   Loader2,
   Plus,
@@ -13,9 +14,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   ANALYTICS_CATALOG,
+  ANALYTICS_CHART_DIRECTORY,
   AnalyticsChartView,
   type AnalyticsChartId,
 } from "@/components/analytics/dashboard-charts";
+import { AnalyticsPanelTools } from "@/components/analytics/panel-tools";
 import { DateRangeFilter } from "@/components/analytics/date-range-filter";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,15 +31,18 @@ import {
 } from "@/components/ui/dialog";
 import { Slider } from "@/components/ui/slider";
 import { useAnalyticsAggregates } from "@/hooks/use-analytics";
+import { ANALYTICS_MODULES, supportsPeriodOverride } from "@/lib/analytics/module-config";
 import { useKpiTargets } from "@/hooks/use-kpi-targets";
 import { useOperationKpis } from "@/hooks/use-operation-kpis";
 import {
   defaultComparisonChart,
   findComparisonView,
   saveComparisonView,
+  snapshotComparisonScopes,
   type ComparisonChartState,
 } from "@/lib/analytics/comparison-views";
-import { formatRangeBadge, resolveRange } from "@/lib/analytics/date-filter";
+import { DEFAULT_RANGE, formatRangeBadge, resolveRange } from "@/lib/analytics/date-filter";
+import { normalizePaymentTimeOptions, paymentTimeScope } from "@/lib/analytics/payment-time";
 import { fortalezaDateKey } from "@/lib/kpis/derive";
 
 interface ComparisonSearch {
@@ -58,7 +64,7 @@ export const Route = createFileRoute("/_authenticated/analytics_/comparar")({
   component: ComparisonPage,
 });
 
-const validIds = new Set(ANALYTICS_CATALOG.map((item) => item.id));
+const validIds = new Set(ANALYTICS_CHART_DIRECTORY.map((item) => item.id));
 
 function currentMonthPeriod(month: string) {
   const [year, monthNumber] = month.split("-").map(Number);
@@ -82,6 +88,7 @@ function chartsFromSearch(value: string | undefined) {
 
 function ComparisonPage() {
   const search = Route.useSearch();
+  const { user } = Route.useRouteContext();
   const { targets } = useKpiTargets();
   const [charts, setCharts] = useState<ComparisonChartState[]>(() =>
     chartsFromSearch(search.charts),
@@ -89,7 +96,7 @@ function ComparisonPage() {
   const [savedViewId, setSavedViewId] = useState<string | undefined>();
   const [viewName, setViewName] = useState("Nova visualização");
   const [saveOpen, setSaveOpen] = useState(false);
-  const [addId, setAddId] = useState<AnalyticsChartId>("financialHealth");
+  const [addId, setAddId] = useState<AnalyticsChartId>("ltv");
   const [exporting, setExporting] = useState(false);
   const [recurrenceMonth, setRecurrenceMonth] = useState(() => fortalezaDateKey().slice(0, 7));
   const exportRef = useRef<HTMLDivElement>(null);
@@ -134,6 +141,26 @@ function ComparisonPage() {
     });
   };
 
+  const duplicateChart = (index: number) => {
+    const key = crypto.randomUUID();
+    setCharts((current) => {
+      const source = current[index];
+      if (!source) return current;
+      const readDraft =
+        !search.view && !savedViewId
+          ? (storageKey: string) => localStorage.getItem(storageKey)
+          : undefined;
+      const [snapshot] = snapshotComparisonScopes([source], user.id, readDraft);
+      if (!snapshot) return current;
+      return [
+        ...current.slice(0, index),
+        snapshot,
+        { ...snapshot, instanceKey: key, range: { ...snapshot.range } },
+        ...current.slice(index + 1),
+      ];
+    });
+  };
+
   const handleExport = async () => {
     if (!exportRef.current) return;
     const nodes = Array.from(
@@ -143,7 +170,11 @@ function ComparisonPage() {
     setExporting(true);
     try {
       const { exportChartsPdf } = await import("@/lib/analytics/export-charts");
-      await exportChartsPdf(nodes, viewName);
+      const labels = nodes.map(
+        (node) =>
+          node.closest<HTMLElement>("[data-comparison-panel]")?.dataset.comparisonScope ?? null,
+      );
+      await exportChartsPdf(nodes, viewName, labels);
       toast.success("Visualização exportada em PDF");
     } catch (error) {
       toast.error("Falha ao exportar a visualização", {
@@ -155,7 +186,14 @@ function ComparisonPage() {
   };
 
   const handleSave = () => {
-    const saved = saveComparisonView(viewName, charts, savedViewId);
+    const readDraft =
+      !search.view && !savedViewId ? (key: string) => localStorage.getItem(key) : undefined;
+    const saved = saveComparisonView(
+      viewName,
+      snapshotComparisonScopes(charts, user.id, readDraft),
+      savedViewId,
+    );
+    setCharts(saved.charts);
     setSavedViewId(saved.id);
     setViewName(saved.name);
     setSaveOpen(false);
@@ -244,11 +282,27 @@ function ComparisonPage() {
       ) : (
         <div ref={exportRef} className="grid items-start gap-4 xl:grid-cols-2">
           {charts.map((chart, index) => {
-            const meta = ANALYTICS_CATALOG.find((item) => item.id === chart.id)!;
+            const meta = ANALYTICS_CHART_DIRECTORY.find((item) => item.id === chart.id)!;
             const bounds = resolveRange(chart.range);
+            const showsPeriod = supportsPeriodOverride(chart.id);
+            const instance = chart.instanceKey ?? chart.id;
+            const periodLabel = formatRangeBadge(chart.range) ?? "Todo o período";
+            const paymentTimeOptions = chart.id === "paymentTime" ? normalizePaymentTimeOptions(chart.paymentTimeOptions) : undefined;
+            const scope = paymentTimeOptions ? [...paymentTimeScope(paymentTimeOptions), periodLabel].join(" · ")
+              : showsPeriod ? periodLabel : null;
+            const hasContractScope = ANALYTICS_MODULES[chart.id].contract !== null;
+            const hasPeer = charts.some((other, peer) => peer !== index && other.id === chart.id);
+            const findPanel = () =>
+              Array.from(
+                exportRef.current?.querySelectorAll<HTMLElement>("[data-comparison-panel]") ?? [],
+              )
+                .find((panel) => panel.dataset.comparisonPanel === instance)
+                ?.querySelector<HTMLElement>('[data-export="chart"]') ?? null;
             return (
               <div
-                key={chart.id}
+                key={instance}
+                data-comparison-panel={instance}
+                data-comparison-scope={scope ?? undefined}
                 className="min-w-0 rounded-3xl border border-border bg-surface-2/20 p-2"
               >
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-3 py-2">
@@ -258,7 +312,27 @@ function ComparisonPage() {
                       {meta.categoryLabel} · {meta.chartType}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {chart.id !== "repasse" && (
+                      <AnalyticsPanelTools
+                        title={meta.title}
+                        findPanel={findPanel}
+                        visualScope={scope}
+                      />
+                    )}
+                    {(showsPeriod || hasContractScope) && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-11"
+                        onClick={() => duplicateChart(index)}
+                        title="Comparar outro recorte deste painel"
+                        aria-label={`Duplicar ${meta.title} para comparação`}
+                      >
+                        <CopyPlus className="size-4" aria-hidden="true" />
+                      </Button>
+                    )}
                     <button
                       type="button"
                       onClick={() => moveChart(index, -1)}
@@ -291,18 +365,20 @@ function ComparisonPage() {
                     </button>
                   </div>
                   <div className="flex w-full flex-col gap-2 border-t border-border/60 pt-2 lg:flex-row lg:items-center lg:justify-between">
-                    <DateRangeFilter
-                      value={chart.range}
-                      onChange={(range) => {
-                        updateChart(index, { range });
-                        if (chart.id === "recurrence") {
-                          const nextBounds = resolveRange(range);
-                          setRecurrenceMonth(
-                            (nextBounds.to ?? nextBounds.from ?? fortalezaDateKey()).slice(0, 7),
-                          );
-                        }
-                      }}
-                    />
+                    {showsPeriod && !paymentTimeOptions && (
+                      <DateRangeFilter
+                        value={chart.range}
+                        onChange={(range) => {
+                          updateChart(index, { range });
+                          if (chart.id === "recurrence") {
+                            const nextBounds = resolveRange(range);
+                            setRecurrenceMonth(
+                              (nextBounds.to ?? nextBounds.from ?? fortalezaDateKey()).slice(0, 7),
+                            );
+                          }
+                        }}
+                      />
+                    )}
                     <div className="flex min-w-44 items-center gap-2">
                       <span className="text-[9.5px] font-medium uppercase tracking-wider text-muted-foreground">
                         Zoom
@@ -336,12 +412,26 @@ function ComparisonPage() {
                       onRecurrenceMonthChange={setRecurrenceMonth}
                       bounds={bounds}
                       loadingRecurrence={operationQuery.isFetching}
+                      paymentTimeOptions={paymentTimeOptions}
+                      onPaymentTimeOptionsChange={paymentTimeOptions ? paymentTimeOptions => updateChart(index, { paymentTimeOptions }) : undefined}
+                      periodControl={paymentTimeOptions ? {
+                        label: "Período de quitação", value: chart.range, own: false,
+                        onChange: range => updateChart(index, { range }),
+                        onReset: () => updateChart(index, { range: { ...DEFAULT_RANGE } }),
+                      } : undefined}
+                      contractStates={chart.contractStates}
+                      onContractStatesChange={(contractStates) =>
+                        updateChart(index, { contractStates })
+                      }
+                      persistComparisonDraft={!search.view && !savedViewId && !hasPeer}
                     />
                   </div>
                 </div>
-                <div className="px-2 pb-1 pt-2 text-right font-mono text-[9px] text-muted-foreground">
-                  {formatRangeBadge(chart.range) ?? "todo o período"}
-                </div>
+                {showsPeriod && (
+                  <div className="px-2 pb-1 pt-2 text-right font-mono text-[9px] text-muted-foreground">
+                    {formatRangeBadge(chart.range) ?? "todo o período"}
+                  </div>
+                )}
               </div>
             );
           })}

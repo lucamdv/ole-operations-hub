@@ -1,230 +1,231 @@
-import { Link } from "@tanstack/react-router";
-import { BarChart3, Check, GitCompareArrows, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import {
-  ANALYTICS_CATALOG,
-  type AnalyticsCategory,
-  type AnalyticsChartId,
-} from "@/components/analytics/dashboard-charts";
+import { Content } from "@radix-ui/react-dialog";
+import { useQueryClient } from "@tanstack/react-query";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import { Check, GitCompareArrows, Search, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ANALYTICS_CATALOG, ANALYTICS_CHART_DIRECTORY } from "./dashboard-charts";
+import { ComparisonChartThumbnail } from "./comparison-chart-thumbnail";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
+  Dialog, DialogClose, DialogDescription, DialogOverlay, DialogPortal, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
+import { filterComparisonCharts, type ComparisonCategory } from "@/lib/analytics/comparison-picker";
 import { readComparisonViews, type SavedComparisonView } from "@/lib/analytics/comparison-views";
-import { cn } from "@/lib/utils";
+import { ANALYTICS_TABS, type AnalyticsChartId } from "@/lib/analytics/module-config";
+import type { PortfolioHistory } from "@/lib/analytics/portfolio-history";
+import type { OperationalAuditReport } from "@/lib/analytics/operational-audit";
+import type { AnalyticsAggregates } from "@/lib/analytics.functions";
+import type { RecurrenceKpi } from "@/lib/kpis/derive";
+import "./compare-dialog.css";
 
-type CategoryFilter = "all" | AnalyticsCategory;
-type TypeFilter = "all" | (typeof ANALYTICS_CATALOG)[number]["chartType"];
+const chartById = new Map(ANALYTICS_CHART_DIRECTORY.map((item) => [item.id, item]));
+const chartTypes = [...new Set(ANALYTICS_CATALOG.map(({ chartType }) => chartType))];
+const chartCategories = ANALYTICS_TABS.filter(({ id }) => id !== "overview");
 
-export function CompareChartsDialog() {
+export function CompareChartsDialog({ aggregates, recurrence, recurrenceMonth }: {
+  aggregates: AnalyticsAggregates;
+  recurrence: RecurrenceKpi | null;
+  recurrenceMonth: string;
+}) {
+  const { user } = getRouteApi("/_authenticated").useRouteContext();
+  const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState<CategoryFilter>("all");
-  const [chartType, setChartType] = useState<TypeFilter>("all");
+  const [category, setCategory] = useState<ComparisonCategory>("all");
+  const [chartType, setChartType] = useState("all");
   const [selected, setSelected] = useState<AnalyticsChartId[]>([]);
   const [savedViews, setSavedViews] = useState<SavedComparisonView[]>([]);
+  const results = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const selectedHeading = useRef<HTMLHeadingElement>(null);
+  const countLabel = selected.length + (selected.length === 1 ? " selecionado" : " selecionados");
+
+  const filtered = useMemo(() => filterComparisonCharts(ANALYTICS_CATALOG, { query, category, chartType }),
+    [category, chartType, query]);
+  const history = open
+    ? client.getQueryData<PortfolioHistory>(["analytics", "portfolio-positions", user.id])
+    : undefined;
+  const [year, month] = recurrenceMonth.split("-").map(Number);
+  const auditKey = ["analytics", "operationalAudit", user.id];
+  const rateAudit = open ? client.getQueryData<OperationalAuditReport>(
+    [...auditKey, { from: null, to: null, granularity: "month" }],
+  )?.rate : undefined;
+  const recurrenceAudit = open && year && month ? client.getQueryData<OperationalAuditReport>(
+    [...auditKey, { from: recurrenceMonth + "-01", to: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10), granularity: "month" }],
+  )?.recurrence : undefined;
 
   useEffect(() => {
-    if (!open) return;
-    setSavedViews(readComparisonViews());
+    if (open) setSavedViews(readComparisonViews());
   }, [open]);
 
-  const filtered = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase("pt-BR");
-    return ANALYTICS_CATALOG.filter((item) => {
-      if (category !== "all" && item.category !== category) return false;
-      if (chartType !== "all" && item.chartType !== chartType) return false;
-      if (!normalized) return true;
-      return `${item.title} ${item.description} ${item.categoryLabel} ${item.chartType}`
-        .toLocaleLowerCase("pt-BR")
-        .includes(normalized);
-    });
+  useEffect(() => {
+    if (results.current) results.current.scrollTop = 0;
   }, [category, chartType, query]);
+
+  function toggle(id: AnalyticsChartId) {
+    setSelected((current) => current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]);
+  }
+
+  function showSelection() {
+    if (results.current) results.current.scrollTop = 0;
+    selectedHeading.current?.focus({ preventScroll: true });
+  }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" className="h-9 gap-2 bg-surface text-[12px]">
-          <GitCompareArrows className="h-3.5 w-3.5" />
-          Comparar gráficos
+        <Button variant="ghost" className="analytics-command min-h-11" title="Comparar gráficos">
+          <GitCompareArrows aria-hidden="true" className="size-4" />
+          <span className="analytics-command-label">Comparar gráficos</span>
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[88vh] max-w-5xl overflow-hidden p-0">
-        <DialogHeader className="border-b border-border px-5 pb-4 pt-5 pr-12">
-          <DialogTitle className="text-[16px]">Montar comparação</DialogTitle>
-          <DialogDescription className="text-[11.5px]">
-            Pesquise, filtre e selecione os painéis que deseja manipular lado a lado.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-5">
-          <div className="grid gap-2 border-b border-border py-4 md:grid-cols-[minmax(0,1fr)_170px_170px]">
-            <label className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Pesquisar por título, tipo ou categoria"
-                className="h-9 w-full rounded-lg border border-border bg-surface-2 pl-9 pr-3 text-[12px] outline-none focus:border-primary"
-              />
-            </label>
-            <select
-              value={chartType}
-              onChange={(event) => setChartType(event.target.value as TypeFilter)}
-              aria-label="Filtrar por tipo de gráfico"
-              className="h-9 rounded-lg border border-border bg-surface-2 px-3 text-[11.5px] outline-none focus:border-primary"
-            >
-              <option value="all">Todos os tipos</option>
-              {[...new Set(ANALYTICS_CATALOG.map((item) => item.chartType))].map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </select>
-            <select
-              value={category}
-              onChange={(event) => setCategory(event.target.value as CategoryFilter)}
-              aria-label="Filtrar por categoria"
-              className="h-9 rounded-lg border border-border bg-surface-2 px-3 text-[11.5px] outline-none focus:border-primary"
-            >
-              <option value="all">Todas as categorias</option>
-              <option value="operational">Operacional</option>
-              <option value="financial">Financeiro</option>
-            </select>
-          </div>
-
-          <div className="overflow-y-auto py-4">
-            {savedViews.length > 0 ? (
-              <div className="mb-4">
-                <div className="mb-2 text-[9.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                  Visualizações salvas
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {savedViews.slice(0, 6).map((view) => (
-                    <Link
-                      key={view.id}
-                      to="/analytics/comparar"
-                      search={{ view: view.id }}
-                      className="rounded-lg border border-border bg-surface-2 px-3 py-2 text-[11px] transition hover:border-primary/50 hover:text-primary"
-                    >
-                      {view.name}
-                      <span className="ml-2 font-mono text-[9px] text-muted-foreground">
-                        {view.charts.length}
-                      </span>
-                    </Link>
-                  ))}
-                </div>
+      <DialogPortal>
+        <DialogOverlay className="comparison-dialog-backdrop" />
+        <Content className="comparison-dialog" onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          heading.current?.focus({ preventScroll: true });
+        }}>
+          <header className="comparison-dialog-header">
+            <div className="comparison-dialog-heading">
+              <div>
+                <DialogTitle ref={heading} tabIndex={-1}>Montar comparação</DialogTitle>
+                <DialogDescription>Escolha os gráficos para comparar lado a lado.</DialogDescription>
               </div>
-            ) : null}
-
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {filtered.map((item) => {
-                const active = selected.includes(item.id);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() =>
-                      setSelected((current) =>
-                        current.includes(item.id)
-                          ? current.filter((id) => id !== item.id)
-                          : [...current, item.id],
-                      )
-                    }
-                    className={cn(
-                      "group overflow-hidden rounded-2xl border bg-surface text-left transition",
-                      active
-                        ? "border-primary ring-2 ring-primary/15"
-                        : "border-border hover:border-primary/40",
-                    )}
-                  >
-                    <ChartThumbnail values={item.thumbnail} active={active} />
-                    <span className="block p-3.5">
-                      <span className="flex items-start justify-between gap-3">
-                        <span className="text-[12px] font-semibold leading-4">{item.title}</span>
-                        <span
-                          className={cn(
-                            "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
-                            active
-                              ? "border-primary bg-primary text-primary-foreground"
-                              : "border-border text-transparent",
-                          )}
-                        >
-                          <Check className="h-3 w-3" />
-                        </span>
-                      </span>
-                      <span className="mt-1.5 block text-[10.5px] leading-4 text-muted-foreground">
-                        {item.description}
-                      </span>
-                      <span className="mt-3 flex items-center gap-2 text-[9px] font-medium uppercase tracking-wider text-muted-foreground">
-                        <span>{item.categoryLabel}</span>
-                        <span className="h-1 w-1 rounded-full bg-border" />
-                        <span>{item.chartType}</span>
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
+              <DialogClose asChild>
+                <Button type="button" variant="ghost" size="icon" aria-label="Fechar comparação">
+                  <X aria-hidden="true" className="size-4" />
+                </Button>
+              </DialogClose>
             </div>
-            {filtered.length === 0 ? (
-              <div className="flex min-h-52 flex-col items-center justify-center text-center text-muted-foreground">
-                <BarChart3 className="mb-2 h-6 w-6" />
-                <span className="text-[12px]">Nenhum gráfico corresponde aos filtros.</span>
-              </div>
-            ) : null}
-          </div>
-        </div>
-
-        <DialogFooter className="border-t border-border px-5 py-4 sm:items-center sm:justify-between">
-          <span className="text-[11px] text-muted-foreground">
-            {selected.length === 0
-              ? "Selecione pelo menos um painel"
-              : `${selected.length} painel(is) selecionado(s)`}
-          </span>
-          {selected.length > 0 ? (
-            <Button asChild className="h-9 gap-2 text-[12px]">
-              <Link
-                to="/analytics/comparar"
-                search={{ charts: selected.join(",") }}
-                onClick={() => setOpen(false)}
+            <div className="comparison-dialog-filters">
+              <label className="comparison-dialog-search">
+                <Search aria-hidden="true" className="size-4" />
+                <input
+                  type="search"
+                  aria-label="Pesquisar gráficos"
+                  placeholder="Pesquisar gráficos"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </label>
+              <select
+                value={category}
+                onChange={(event) => setCategory(event.target.value as ComparisonCategory)}
+                aria-label="Filtrar por categoria"
               >
-                <GitCompareArrows className="h-3.5 w-3.5" />
-                Abrir comparação
-              </Link>
-            </Button>
-          ) : (
-            <Button disabled className="h-9 gap-2 text-[12px]">
-              <GitCompareArrows className="h-3.5 w-3.5" />
-              Abrir comparação
-            </Button>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
+                <option value="all">Todos</option>
+                <option value="general">Geral</option>
+                {chartCategories.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+              </select>
+              <select
+                value={chartType}
+                onChange={(event) => setChartType(event.target.value)}
+                aria-label="Filtrar por tipo de gráfico"
+              >
+                <option value="all">Todos os tipos</option>
+                {chartTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+              </select>
+            </div>
+          </header>
 
-function ChartThumbnail({ values, active }: { values: readonly number[]; active: boolean }) {
-  return (
-    <span className="relative flex h-24 items-end gap-2 overflow-hidden border-b border-border bg-surface-2/55 px-4 pb-3 pt-5">
-      <span className="absolute inset-x-4 top-3 h-px bg-border/70" />
-      <span className="absolute inset-x-4 top-10 h-px bg-border/50" />
-      {values.map((value, index) => (
-        <span
-          key={`${value}-${index}`}
-          className={cn(
-            "flex-1 rounded-t-sm transition-colors",
-            active ? "bg-primary" : index % 2 === 0 ? "bg-primary/55" : "bg-info/55",
-          )}
-          style={{ height: `${Math.max(12, value)}%` }}
-        />
-      ))}
-    </span>
+          <div
+            ref={results}
+            className="comparison-dialog-results"
+            data-comparison-results
+            role="region"
+            aria-label="Seleção de gráficos"
+            tabIndex={0}
+          >
+            {selected.length > 0 && (
+              <section className="comparison-dialog-selection" aria-labelledby="comparison-selection-title">
+                <h3 ref={selectedHeading} tabIndex={-1} id="comparison-selection-title">Gráficos selecionados</h3>
+                <ul>
+                  {selected.map((id) => {
+                    const title = chartById.get(id)!.title;
+                    return (
+                      <li key={id}>
+                        <button type="button" aria-label={"Remover " + title} onClick={() => {
+                          toggle(id);
+                          (selected.length > 1 ? selectedHeading.current : results.current)?.focus({ preventScroll: true });
+                        }}>
+                          <span>{title}</span><X aria-hidden="true" className="size-3.5 shrink-0" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+            {savedViews.length > 0 && (
+              <section className="comparison-dialog-saved" aria-labelledby="comparison-saved-title">
+                <h3 id="comparison-saved-title">Visualizações salvas</h3>
+                <ul>
+                  {savedViews.slice(0, 6).map((view) => (
+                    <li key={view.id}>
+                      <Link to="/analytics/comparar" search={{ view: view.id }} onClick={() => setOpen(false)}>
+                        {view.name}<span>{view.charts.length}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            <div className="comparison-dialog-catalogue">
+              {filtered.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="comparison-dialog-card"
+                  data-comparison-chart={item.id}
+                  aria-pressed={selected.includes(item.id)}
+                  aria-label={item.title}
+                  aria-describedby={"comparison-chart-" + item.id + "-description"}
+                  onClick={() => toggle(item.id)}
+                >
+                  <ComparisonChartThumbnail
+                    id={item.id}
+                    aggregates={aggregates}
+                    recurrence={recurrence}
+                    positions={history?.positions}
+                    rateAudit={rateAudit}
+                    recurrenceAudit={recurrenceAudit}
+                  />
+                  <span className="comparison-dialog-card-copy">
+                    <span className="comparison-dialog-card-title">
+                      <span>{item.title}</span>
+                      <span className="comparison-dialog-card-check" aria-hidden="true"><Check className="size-3.5" /></span>
+                    </span>
+                    <span id={"comparison-chart-" + item.id + "-description"} className="comparison-dialog-card-description">{item.description}</span>
+                    <span className="comparison-dialog-card-type">{item.categoryLabel} · {item.chartType}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+            {filtered.length === 0 && <p className="comparison-dialog-empty" role="status">Nenhum gráfico corresponde aos filtros.</p>}
+          </div>
+
+          <footer className="comparison-dialog-footer">
+            <div role="status" aria-live="polite">
+              {selected.length > 0 ? (
+                <button className="comparison-dialog-selection-count" type="button" onClick={showSelection}>
+                  {countLabel}
+                </button>
+              ) : <span>Selecione pelo menos um gráfico</span>}
+            </div>
+            {selected.length > 0 ? (
+              <Button asChild className="min-h-11 gap-2">
+                <Link to="/analytics/comparar" search={{ charts: selected.join(",") }} onClick={() => setOpen(false)}>
+                  <GitCompareArrows aria-hidden="true" className="size-4" /> Abrir comparação
+                </Link>
+              </Button>
+            ) : (
+              <Button disabled className="min-h-11 gap-2">
+                <GitCompareArrows aria-hidden="true" className="size-4" /> Abrir comparação
+              </Button>
+            )}
+          </footer>
+        </Content>
+      </DialogPortal>
+    </Dialog>
   );
 }

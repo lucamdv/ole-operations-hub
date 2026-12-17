@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  deriveDocumentaryCollection,
+  summarizeDocumentaryCollection,
+} from "../src/lib/analytics/documentary-collection.ts";
+import {
   ageAtDate,
   buildDynamicAgeHistogram,
   buildDynamicHistogram,
@@ -9,6 +13,58 @@ import {
   deriveFinancialHealth,
   derivePortfolioAnalytics,
 } from "../src/lib/analytics/dashboard-core.ts";
+
+const collectionRow = (due, options = {}) => ({
+  numero_parcela: "1",
+  situacao_emissao: "Ativa",
+  status_pagamento: "Aberta",
+  data_vencimento: due,
+  data_quitacao: null,
+  ...options,
+});
+
+test("cobrança documental classifica vencimento no dia e respeita o limite de inadimplência", () => {
+  const rows = [
+    collectionRow("2026-11-26"),
+    collectionRow("2026-11-25"),
+    collectionRow("2026-11-16"),
+    collectionRow("2026-11-15"),
+    collectionRow("2026-10-26"),
+    collectionRow("2026-09-26"),
+    collectionRow("2026-11-01", {
+      status_pagamento: "Total",
+      data_quitacao: "2026-11-26T02:59:59+00:00",
+    }),
+  ];
+  const position = deriveDocumentaryCollection(rows, "2026-11-25", 10);
+  const summary = summarizeDocumentaryCollection(position, { from: null, to: null });
+  assert.deepEqual(summary.stages, { upcoming: 2, late: 1, delinquent: 3, settled: 1 });
+  assert.deepEqual(summary.aging, [1, 1, 1, 1]);
+  assert.equal(summary.total, 7);
+  const filtered = summarizeDocumentaryCollection(position, { from: "2026-11-15", to: "2026-11-16" });
+  assert.deepEqual(filtered.stages, { upcoming: 0, late: 1, delinquent: 1, settled: 0 });
+  assert.deepEqual(filtered.aging, [1, 1, 0, 0]);
+  const thresholdChanged = deriveDocumentaryCollection(rows, "2026-11-25", 30);
+  assert.equal(summarizeDocumentaryCollection(thresholdChanged, { from: null, to: null }).stages.delinquent, 2);
+});
+
+test("cobrança documental separa emissões canceladas e sinaliza dados não classificados", () => {
+  const due = "2026-11-01";
+  const position = deriveDocumentaryCollection([
+    collectionRow(due, { situacao_emissao: "Cancelada" }),
+    collectionRow(due, { situacao_emissao: "Desconhecida" }),
+    collectionRow(due, { status_pagamento: "Parcial" }),
+    collectionRow(due, { status_pagamento: "Total" }),
+    collectionRow(due, { data_quitacao: "2026-11-10" }),
+    collectionRow(due, { status_pagamento: "Total", data_quitacao: "2026-11-26T03:00:00+00:00" }),
+    collectionRow(due, { numero_parcela: "LEGACY" }),
+    collectionRow("2026-02-30"),
+    collectionRow(null),
+  ], "2026-11-25", 10);
+  assert.equal(position.cancelledDocuments, 1);
+  assert.equal(position.unclassifiedDocuments, 8);
+  assert.equal(summarizeDocumentaryCollection(position, { from: null, to: null }).total, 0);
+});
 
 test("endossos A respeitam uma fatura esperada por mês transcorrido", () => {
   const result = classifyAEndorsements(["AP-1"], new Map([["AP-1", "2025-12"]]), [

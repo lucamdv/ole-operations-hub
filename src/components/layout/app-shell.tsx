@@ -1,15 +1,20 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Header } from "./header";
 import { Sidebar } from "./sidebar";
 import { CommandPalette } from "./command-palette";
 import { useCurrentRole } from "@/hooks/use-current-role";
 import { ForcePasswordChangeDialog } from "@/components/auth/force-password-change-dialog";
 import { useOperationalEnvironment } from "@/hooks/use-operational-environment";
+import { observeAnalyticsSync } from "@/lib/analytics/sync-refresh";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const { data: roleInfo } = useCurrentRole();
   const environment = useOperationalEnvironment();
+  const queryClient = useQueryClient();
+
+  useEffect(() => observeAnalyticsSync(queryClient), [queryClient]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
