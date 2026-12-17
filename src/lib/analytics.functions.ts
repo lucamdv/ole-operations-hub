@@ -93,6 +93,7 @@ interface EndorsementRow {
   proposta: unknown;
   created_at: string;
   data_emissao_original: string | null;
+  data_emissao_documento: string | null;
 }
 
 interface BillingRow extends BillingRecord, BillingHealthRow {
@@ -208,7 +209,7 @@ const readAnalyticsSources = createServerOnlyFn(async () => {
       readAllPages<EndorsementRow>((from, to) =>
         supabaseAdmin
           .from("endorsements")
-          .select("id, numero_apolice, numero_endosso, proposta, created_at, data_emissao_original")
+          .select("id, numero_apolice, numero_endosso, proposta, created_at, data_emissao_original, data_emissao_documento")
           .order("id", { ascending: true })
           .range(from, to),
       ),
@@ -276,7 +277,7 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
         recordedMonth: recordedOperationalMonth(
           emission.numero_endosso === "000000" && emission.data_emissao_original
             ? emission.data_emissao_original
-            : type ? recordFrom(raw[`endosso_${type}`]).data_emissao : resolveProposta(raw).data_emissao,
+            : emission.data_emissao_documento ?? (type ? recordFrom(raw[`endosso_${type}`]).data_emissao : resolveProposta(raw).data_emissao),
         ),
         type,
         isPolicy: Number.parseInt(emission.numero_endosso.replace(/\D/g, ""), 10) === 0,

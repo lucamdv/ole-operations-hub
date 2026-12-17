@@ -423,4 +423,9 @@ export const PolicySyncCallbackSchema = z.object({
     numero_apolice: z.string().regex(/^\d{24}000000$/),
     data_emissao_original: z.array(z.string()).max(2),
   })).default([]),
+  documentos_pendentes: z.array(z.object({
+    numero_apolice: z.string().regex(/^\d{24}000000$/),
+    numero_endosso: z.string().regex(/^\d{6}$/).refine(sequence => sequence !== "000000"),
+    data_emissao_documento: z.array(z.string()).min(1).max(3),
+  })).default([]),
 });

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -62,7 +63,16 @@ try {
     );
     CREATE TABLE homolog.policies (LIKE public.policies INCLUDING ALL);
     CREATE TABLE homolog.endorsements (LIKE public.endorsements INCLUDING ALL);
+    CREATE TABLE public.policy_billing (id uuid PRIMARY KEY);
+    CREATE TABLE homolog.policy_billing (LIKE public.policy_billing INCLUDING ALL);
   `);
+  const coverageSource = await readFile(new URL("../supabase/operations/analytics_issuance_coverage.sql", import.meta.url), "utf8");
+  const readCoverage = async (scope) => {
+    const sql = coverageSource.slice(coverageSource.indexOf("BEGIN ISOLATION LEVEL"))
+      .replaceAll(':"target"', scope).replaceAll(":'target'", `'${scope}'`);
+    const results = await db.query(sql);
+    return results.find(result => result.command === "SELECT").rows[0].jsonb_build_object;
+  };
   for (const scope of ["public", "homolog"]) {
     for (let n = 1; n <= 4; n++) {
       await db.query(`INSERT INTO ${scope}.policies VALUES ($1,$2)`, [id(n), policy(n)]);
@@ -70,6 +80,10 @@ try {
     }
   }
   await db.query("INSERT INTO homolog.endorsements VALUES ($1,$2,$3,'000001','{}')", [id(22), id(2), policy(2)]);
+  const coverageBefore = await readCoverage("homolog");
+  assert.equal(coverageBefore.counts.original.missing, 4);
+  assert.equal(coverageBefore.counts["sem-tipo"].missing, 1);
+  assert.equal(coverageBefore.catalogue.columns, null);
   const migration = await readFile(new URL("../supabase/migrations/20261128090000_analytics_original_issuance.sql", import.meta.url), "utf8");
   await db.query(migration);
   const get = n => db.query("SELECT to_char(data_emissao_original AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS date FROM homolog.endorsements WHERE id=$1", [id(n + 10)]).then(({ rows }) => rows[0].date);
@@ -145,6 +159,59 @@ try {
   assert.equal((await db.query("SELECT count(*) FROM public.endorsements WHERE id=$1 AND data_emissao_original IS NOT NULL", [id(13)])).rows[0].count, "0");
   console.log("PASS PostgreSQL: migração espelhada, microssegundos, dry-run, idempotência, rollback, concorrência, grants e isolamento.");
   console.log("PASS executor produtivo em PostgreSQL descartável: fingerprint da posição, recusa de reprodução obsoleta, missing atômico, idempotência e rollback seletivo.");
+  const endorsementMigration = await readFile(new URL("../supabase/migrations/20261217120000_analytics_endorsement_issuance.sql", import.meta.url), "utf8");
+  await db.query(endorsementMigration);
+  const observeEndorsement = (sequence, batch, dates) => db.query(
+    "SELECT homolog.reconcile_endorsement_emission($1,$2,$3,$4::timestamptz[]) AS outcome",
+    [policy(2), sequence, id(batch), dates],
+  ).then(({ rows }) => rows[0].outcome);
+  assert.equal(await observeEndorsement("000001", 501, [other, instant]), "conflict");
+  assert.equal(await observeEndorsement("000001", 502, [other]), "filled");
+  assert.equal(await observeEndorsement("000001", 502, [other]), "already_recorded");
+  assert.equal(await observeEndorsement("000001", 503, [instant]), "conflict");
+  assert.equal(await observeEndorsement("000002", 504, [instant]), "missing");
+  await assert.rejects(observeEndorsement("000000", 505, [instant]), { code: "22023" });
+  const endorsement = await db.query(`SELECT to_char(data_emissao_documento AT TIME ZONE 'UTC',
+    'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS date, data_emissao_original, proposta FROM homolog.endorsements WHERE id=$1`, [id(22)]);
+  assert.deepEqual(endorsement.rows[0], { date: other, data_emissao_original: null, proposta: {} });
+  assert.equal(await get(2), instant);
+  assert.equal((await db.query("SELECT count(*) FROM public.endorsements WHERE data_emissao_documento IS NOT NULL")).rows[0].count, "0");
+  for (const role of ["anon", "authenticated", "service_role"]) {
+    const { rows } = await db.query(`SELECT
+      has_function_privilege($1,'homolog.reconcile_endorsement_emission(text,text,uuid,timestamptz[])','EXECUTE') AS single,
+      has_function_privilege($1,'homolog.reconcile_endorsement_emissions(uuid,jsonb)','EXECUTE') AS batch`, [role]);
+    assert.deepEqual(rows[0], { single: false, batch: role === "service_role" });
+  }
+  await db.query(`INSERT INTO homolog.endorsements (id, policy_id, numero_apolice, numero_endosso, proposta)
+    SELECT gen_random_uuid(), $1, $2, lpad(n::text, 6, '0'), '{}' FROM generate_series(2, 421) AS n`, [id(2), policy(2)]);
+  const documents = Array.from({ length: 420 }, (_, i) => ({
+    policy: policy(2), sequence: String(i + 2).padStart(6, "0"), dates: [instant],
+  }));
+  const batch = async () => {
+    await db.query("BEGIN; SET LOCAL ROLE service_role");
+    try {
+      const { rows } = await db.query("SELECT homolog.reconcile_endorsement_emissions($1,$2::jsonb) AS outcome", [id(506), JSON.stringify(documents)]);
+      await db.query("COMMIT");
+      return rows[0].outcome;
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+  };
+  assert.deepEqual(await batch(), { filled: 420, conflicted: 0, missing: 0 });
+  assert.deepEqual(await batch(), { filled: 0, conflicted: 0, missing: 0 });
+  const coverageAfter = await readCoverage("homolog");
+  assert.equal(coverageAfter.counts["sem-tipo"].assigned, 421);
+  assert.equal(coverageAfter.counts["sem-tipo"].missing, 0);
+  assert.equal(coverageAfter.counts["sem-tipo"].wrong_column, 0);
+  assert.equal(coverageAfter.fingerprints.original.identity_sha256, coverageBefore.fingerprints.original.identity_sha256);
+  const dateRows = [`${policy(2)}|000001|${other}`, ...documents.map(row => `${row.policy}|${row.sequence}|${instant}`)];
+  assert.equal(coverageAfter.fingerprints.endorsement.persisted_dates_sha256,
+    createHash("sha256").update(dateRows.join("\n")).digest("hex"));
+  assert.equal(coverageAfter.catalogue.rpc.reconcile_endorsement_emissions.service, true);
+  assert.equal(coverageAfter.catalogue.rpc.reconcile_endorsement_emissions.authenticated, false);
+  assert.equal((await readCoverage("public")).counts.original.wrong_column, 0);
+  console.log("PASS datas dos endossos em PostgreSQL descartável: lote de 420, identidade, microssegundos, idempotência, conflito, ACL e preservação do original e da proposta.");
 } finally {
   await db?.end();
   if (started) await exec(binary("pg_ctl"), ["-D", data, "-m", "fast", "-w", "stop"], options);

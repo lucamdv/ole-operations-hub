@@ -30,6 +30,25 @@ function read(field: string, value: unknown): unknown {
     : undefined;
 }
 
+/** Only the document's own envelope may supply an endorsement timestamp. */
+export function endorsementEmissionEnvelope(value: unknown) {
+  const envelopes = ["A", "B", "C", "D"].map(type => read(`endosso_${type}`, value)).filter(envelope =>
+    envelope && typeof envelope === "object" && !Array.isArray(envelope));
+  return envelopes.length === 1 ? envelopes[0] as Record<string, unknown> : null;
+}
+
+export function callbackDocumentEmissionDates(sequence: string, item: Record<string, unknown>, policy?: string): string[] {
+  if (!/^[0-9]{6}$/.test(sequence) || sequence === "000000") return [];
+  const explicit = Array.isArray(item.data_emissao_documento) ? item.data_emissao_documento.slice(0, 3)
+    : [item.data_emissao_documento];
+  const envelope = endorsementEmissionEnvelope(item.proposta) ?? endorsementEmissionEnvelope(item);
+  const expectedDocument = policy ? policy.slice(0, -6) + sequence : null;
+  if (expectedDocument && [item, envelope].some(record =>
+    [record?.numero_documento_seguradora, record?.numero_documento].some(number =>
+      number != null && String(number).replace(/\D/g, "") !== expectedDocument))) return [];
+  return originalEmissionObservations(...explicit, item.data_emissao, envelope?.data_emissao);
+}
+
 /** Validate observations from the direct payload or the original in a grouped legacy payload. */
 export function callbackOriginalEmissionDates(
   sequence: string,

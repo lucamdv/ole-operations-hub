@@ -348,11 +348,12 @@ test("cliente do MOTOR mantém credenciais apenas no servidor e usa HTTPS", asyn
   const source = await read("src/lib/excelsior/motor-client.server.ts");
   assert.match(source, /process\.env\.EXCELSIOR_API_USERNAME/);
   assert.match(source, /process\.env\.EXCELSIOR_API_PASSWORD/);
-  assert.match(source, /https:\/\/servicos-excelsior-prod\.azure-api\.net/);
+  assert.match(source, /resolveExcelsiorApiOrigin/);
+  assert.match(source, /redirect: "error"/);
   assert.doesNotMatch(source, /N8N_/);
 });
 
-test("motor usa o host direto da Excelsior em todas as chamadas", async () => {
+test("motor usa a origem oficial da Excelsior em todas as chamadas", async () => {
   const source = await read("src/lib/excelsior/motor-client.server.ts");
   assert.doesNotMatch(source, /DEFAULT_API_BASE_URL/);
   assert.doesNotMatch(source, /this\.config\.apiBaseUrl/);
@@ -441,13 +442,14 @@ test("pipeline v2 faz reconciliação única desde abril e depois volta ao delta
   assert.match(source, /previousFinishedAt/);
 });
 
-test("emissões preservam a seleção incremental e recuperam apenas datas originais ausentes", async () => {
+test("emissões preservam a seleção incremental e recuperam as datas documentais ausentes", async () => {
   const source = await read("src/lib/excelsior/motor-sync.server.ts");
-  assert.match(source, /endorsements\(numero_endosso, data_emissao_original\)/);
+  assert.match(source, /endorsements\(numero_endosso, data_emissao_original, data_emissao_documento,/);
   assert.match(source, /selectMissingEndorsementDocuments/);
   assert.doesNotMatch(source, /buildEndorsementDocumentNumbers\(/);
   assert.match(source, /if \(missingOriginalDates\.has\(policyNumber\) && originalEmissionInstant\(policy\.data_emissao\)\)/);
   assert.match(source, /originais_pendentes: \[\.\.\.recoveredDates\.values\(\)\]/);
+  assert.match(source, /documentos_pendentes: recoveredDocuments\.filter\(/);
 });
 
 test("sincronização ativa é recuperada após F5 e possui trava contra concorrência", async () => {

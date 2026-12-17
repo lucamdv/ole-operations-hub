@@ -1,4 +1,4 @@
-import { originalEmissionObservations } from "./original-emission.ts";
+import { callbackDocumentEmissionDates, endorsementEmissionEnvelope, originalEmissionObservations } from "./original-emission.ts";
 
 export type JsonRecord = Record<string, unknown>;
 
@@ -268,14 +268,32 @@ export function normalizeEmissionDocument(
     fallbackDocumentNumber === canonicalPolicy && !isJsonRecord(outer.endosso)
     ? originalEmissionObservations(root.data_emissao, listedOriginalDate)
     : [];
+  const proposta = isJsonRecord(root.proposta) ? root.proposta : root;
+  const documentHeader = endorsementEmissionEnvelope(proposta);
+  const documentNumberMatches = [root, documentHeader ?? {}].every(header =>
+    [header.numero_documento_seguradora, header.numero_documento].every(number =>
+      number == null || String(number).replace(/\D/g, "") === fallbackDocumentNumber));
+  const documentDates = sequence !== "000000" && sequence === fallbackEndorsement &&
+    canonicalPolicy === fallbackPolicyNumber && documentNumberMatches && !isJsonRecord(outer.apolice) &&
+    (endorsementDigits.length <= 6 || endorsementDigits === fallbackDocumentNumber)
+    ? callbackDocumentEmissionDates(sequence, { data_emissao: root.data_emissao, proposta }) : [];
 
   return {
     numero_apolice_seguradora: canonicalPolicy,
     numero_endosso_seguradora: sequence,
     premio_liquido: Number(root.premio_liquido ?? 0) || 0,
-    proposta: isJsonRecord(root.proposta) ? root.proposta : root,
+    proposta,
     ...(originalDates.length ? { data_emissao_original: originalDates } : {}),
+    ...(documentDates.length ? { data_emissao_documento: documentDates } : {}),
   };
+}
+
+export function recoverDocumentEmissionObservation(value: unknown, policy: string, document: string) {
+  if (!/^\d{24}000000$/.test(policy) || !/^\d{30}$/.test(document) ||
+      !document.startsWith(policy.slice(0, -6)) || document === policy) return null;
+  const normalized = normalizeEmissionDocument(value, policy, document);
+  const dates = normalized.data_emissao_documento as string[] | undefined;
+  return dates?.length ? { numero_apolice: policy, numero_endosso: document.slice(-6), data_emissao_documento: dates } : null;
 }
 
 /** Retry metadata for an already stored original without replaying its proposal. */

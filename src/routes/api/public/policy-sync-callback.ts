@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { PolicySyncCallbackSchema } from "@/lib/policies.functions";
-import { callbackOriginalEmissionDates } from "@/lib/excelsior/original-emission";
+import { callbackDocumentEmissionDates, callbackOriginalEmissionDates } from "@/lib/excelsior/original-emission";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -281,6 +281,7 @@ async function handlePolicySyncCallback(
     seq: number;
     premio: number;
     originalDates: string[];
+    documentDates: string[];
     // Payload bruto do documento; `endorsements` preserva isso integralmente.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     proposta: any;
@@ -324,6 +325,7 @@ async function handlePolicySyncCallback(
             (endRaw === null && index === 0 && !unwrapProposta(e.proposta ?? e).tipoEndosso)
             ? callbackOriginalEmissionDates(num, e, item)
             : [],
+          documentDates: endRaw === null ? [] : callbackDocumentEmissionDates(num, e, pickNum(e) ?? apoliceNum),
           proposta,
         });
       }
@@ -339,6 +341,7 @@ async function handlePolicySyncCallback(
       seq: parseInt(num, 10) || 0,
       premio: Number(item.premio_liquido ?? 0) || 0,
       originalDates: explicitlyOriginal(endRaw, apoliceNum) ? callbackOriginalEmissionDates(num, item) : [],
+      documentDates: callbackDocumentEmissionDates(num, item, apoliceNum),
       proposta: item.proposta ?? {},
     });
   }
@@ -357,6 +360,9 @@ async function handlePolicySyncCallback(
     if (prior?.originalDates.length) {
       e.originalDates = [...new Set([...prior.originalDates, ...e.originalDates])].sort();
     }
+    if (prior?.documentDates.length) {
+      e.documentDates = [...new Set([...prior.documentDates, ...e.documentDates])].sort();
+    }
     m.set(e.num, e);
   }
 
@@ -365,6 +371,17 @@ async function handlePolicySyncCallback(
   let originalDatesFailed = 0;
   let originalDatesConflicted = 0;
   let originalDatesRecovered = 0;
+  let documentDatesFailed = 0;
+  let documentDatesConflicted = 0;
+  let documentDatesFilled = 0;
+  const pendingDates = new Map<string, { policy: string; sequence: string; dates: Set<string> }>();
+  function queueDocumentDates(policy: string, sequence: string, dates: string[]) {
+    if (!dates.length) return;
+    const key = JSON.stringify([policy, sequence]);
+    const entry = pendingDates.get(key) ?? { policy, sequence, dates: new Set<string>() };
+    for (const date of dates) entry.dates.add(date);
+    pendingDates.set(key, entry);
+  }
   async function recordOriginalDates(policy: string, dates: string[]) {
     if (!dates.length) return null;
     const { data: outcome, error: dateError } = await supabaseAdmin.rpc("reconcile_original_emission", {
@@ -495,6 +512,7 @@ async function handlePolicySyncCallback(
     if (baseDocument?.originalDates.length) {
       await recordOriginalDates(numero, baseDocument.originalDates);
     }
+    for (const endo of endos) queueDocumentDates(numero, endo.num, endo.documentDates);
 
     const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
     const policyAfter = {
@@ -596,6 +614,22 @@ async function handlePolicySyncCallback(
     const dates = callbackOriginalEmissionDates("000000", original);
     if (await recordOriginalDates(original.numero_apolice, dates) === "filled") originalDatesRecovered++;
   }
+  for (const document of payload.documentos_pendentes) {
+    queueDocumentDates(document.numero_apolice, document.numero_endosso,
+      callbackDocumentEmissionDates(document.numero_endosso, document, document.numero_apolice));
+  }
+  if (pendingDates.size) {
+    const documents = [...pendingDates.values()].map(({ policy, sequence, dates }) => ({
+      policy, sequence, dates: [...dates].sort(),
+    }));
+    const { data: outcome, error } = await supabaseAdmin.rpc("reconcile_endorsement_emissions", {
+      p_batch_id: runId,
+      p_documents: documents,
+    });
+    documentDatesFailed = error || !outcome ? documents.length : outcome.missing;
+    documentDatesConflicted = outcome?.conflicted ?? 0;
+    documentDatesFilled = outcome?.filled ?? 0;
+  }
 
   const { recordSyncChanges, refreshSyncRunCounters } =
     await import("@/lib/policy-sync-audit.server");
@@ -604,6 +638,9 @@ async function handlePolicySyncCallback(
 
   if (originalDatesFailed > 0) {
     return json({ error: "Falha ao registrar datas originais", originalDatesFailed }, 503);
+  }
+  if (documentDatesFailed > 0) {
+    return json({ error: "Falha ao registrar datas de endossos", documentDatesFailed }, 503);
   }
 
   const { markSyncLeg } = await import("@/lib/sync-legs.server");
@@ -616,6 +653,8 @@ async function handlePolicySyncCallback(
     endorsements: insertedEndos,
     original_dates_conflicted: originalDatesConflicted,
     original_dates_recovered: originalDatesRecovered,
+    document_dates_conflicted: documentDatesConflicted,
+    document_dates_filled: documentDatesFilled,
     duration_ms: durationMs,
   });
 }

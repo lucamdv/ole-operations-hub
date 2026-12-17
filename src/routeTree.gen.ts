@@ -18,6 +18,7 @@ import { Route as AuthenticatedConfiguracoesRouteImport } from './routes/_authen
 import { Route as AuthenticatedEndossosRouteImport } from './routes/_authenticated/endossos'
 import { Route as AuthenticatedFerramentasRouteImport } from './routes/_authenticated/ferramentas'
 import { Route as AuthenticatedOperacaoRouteImport } from './routes/_authenticated/operacao'
+import { Route as ApiExcelsiorQualificationRouteImport } from './routes/api/excelsior-qualification'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as AuthenticatedAdminUsuariosRouteImport } from './routes/_authenticated/admin.usuarios'
 import { Route as AuthenticatedAnalyticsCompararRouteImport } from './routes/_authenticated/analytics_.comparar'
@@ -82,6 +83,12 @@ const AuthenticatedOperacaoRoute = AuthenticatedOperacaoRouteImport.update({
   path: '/operacao',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiExcelsiorQualificationRoute =
+  ApiExcelsiorQualificationRouteImport.update({
+    id: '/api/excelsior-qualification',
+    path: '/api/excelsior-qualification',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const InviteTokenRoute = InviteTokenRouteImport.update({
   id: '/invite/$token',
   path: '/invite/$token',
@@ -190,6 +197,7 @@ export interface FileRoutesByFullPath {
   '/endossos': typeof AuthenticatedEndossosRoute
   '/ferramentas': typeof AuthenticatedFerramentasRouteWithChildren
   '/operacao': typeof AuthenticatedOperacaoRoute
+  '/api/excelsior-qualification': typeof ApiExcelsiorQualificationRoute
   '/invite/$token': typeof InviteTokenRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
   '/analytics/comparar': typeof AuthenticatedAnalyticsCompararRoute
@@ -215,6 +223,7 @@ export interface FileRoutesByTo {
   '/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/endossos': typeof AuthenticatedEndossosRoute
   '/operacao': typeof AuthenticatedOperacaoRoute
+  '/api/excelsior-qualification': typeof ApiExcelsiorQualificationRoute
   '/invite/$token': typeof InviteTokenRoute
   '/': typeof AuthenticatedIndexRoute
   '/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
@@ -244,6 +253,7 @@ export interface FileRoutesById {
   '/_authenticated/endossos': typeof AuthenticatedEndossosRoute
   '/_authenticated/ferramentas': typeof AuthenticatedFerramentasRouteWithChildren
   '/_authenticated/operacao': typeof AuthenticatedOperacaoRoute
+  '/api/excelsior-qualification': typeof ApiExcelsiorQualificationRoute
   '/invite/$token': typeof InviteTokenRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/admin/usuarios': typeof AuthenticatedAdminUsuariosRoute
@@ -274,6 +284,7 @@ export interface FileRouteTypes {
     | '/endossos'
     | '/ferramentas'
     | '/operacao'
+    | '/api/excelsior-qualification'
     | '/invite/$token'
     | '/admin/usuarios'
     | '/analytics/comparar'
@@ -299,6 +310,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/endossos'
     | '/operacao'
+    | '/api/excelsior-qualification'
     | '/invite/$token'
     | '/'
     | '/admin/usuarios'
@@ -327,6 +339,7 @@ export interface FileRouteTypes {
     | '/_authenticated/endossos'
     | '/_authenticated/ferramentas'
     | '/_authenticated/operacao'
+    | '/api/excelsior-qualification'
     | '/invite/$token'
     | '/_authenticated/'
     | '/_authenticated/admin/usuarios'
@@ -350,6 +363,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  ApiExcelsiorQualificationRoute: typeof ApiExcelsiorQualificationRoute
   InviteTokenRoute: typeof InviteTokenRoute
   ApiPublicAuditCallbackRoute: typeof ApiPublicAuditCallbackRoute
   ApiPublicAuditControlRoute: typeof ApiPublicAuditControlRoute
@@ -425,6 +439,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/operacao'
       preLoaderRoute: typeof AuthenticatedOperacaoRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/api/excelsior-qualification': {
+      id: '/api/excelsior-qualification'
+      path: '/api/excelsior-qualification'
+      fullPath: '/api/excelsior-qualification'
+      preLoaderRoute: typeof ApiExcelsiorQualificationRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/invite/$token': {
       id: '/invite/$token'
@@ -605,6 +626,7 @@ const AuthenticatedRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  ApiExcelsiorQualificationRoute: ApiExcelsiorQualificationRoute,
   InviteTokenRoute: InviteTokenRoute,
   ApiPublicAuditCallbackRoute: ApiPublicAuditCallbackRoute,
   ApiPublicAuditControlRoute: ApiPublicAuditControlRoute,

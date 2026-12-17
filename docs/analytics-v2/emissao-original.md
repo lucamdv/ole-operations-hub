@@ -1,5 +1,17 @@
 # Data original de emissão
 
+## Origem oficial e datas dos endossos
+
+O cliente usa `https://api.sistemaexcelsior.com.br`. `EXCELSIOR_SERVICES_BASE_URL` tem prioridade e `EXCELSIOR_CONTRACTS_BASE_URL` continua como alias. Uma configuração com a origem descontinuada resolve para a origem oficial. Configurações deliberadas de isolamento seguem apontando para o destino configurado. Login, listagem, contrato e detalhe de emissão usam a mesma origem HTTPS, com Bearer após o login. A qualificação verifica cobrança aberta, quitada e individual separadamente. Valide também o tráfego do runtime da Vercel antes de promover o código.
+
+A data do original `000000` continua em `endorsements.data_emissao_original`. A migration `20261217120000_analytics_endorsement_issuance.sql` propõe a coluna `endorsements.data_emissao_documento` para os demais documentos. As duas colunas têm precisão de microssegundos. A normalização usa o envelope do próprio documento. O callback envia as datas de endossos por lote a uma RPC, com a chave da apólice e o sequencial de cada documento. Um lote repetido conserva o resultado. Um conflito fica na trilha e preserva a data anterior. A recuperação não precisa reaplicar a proposta nem o consolidado da apólice.
+
+A sincronização existente identifica linhas sem data. Usa o instante explícito do envelope documental já armazenado ou consulta o detalhe oficial quando essa evidência falta. O Volume de Emissões e o TMP usam a data documental comprovada. Os cálculos de Repasses, a classificação contratual, a competência de quitação e os métodos de cobrança têm suas fontes próprias.
+
+Para uma futura janela autorizada, confira primeiro a estrutura de emissão original em cada schema. Instale a estrutura de endossos antes de disponibilizar o código desta revisão. O backfill de originais e sua reversão seletiva continuam usando o executor e o manifesto exclusivos de `000000`. O registro de endossos ocorre pelo fluxo de sincronização já existente, sem agendamento adicional.
+
+## Captura do original
+
 O motor transporta os instantes corroboráveis de listagem e detalhe antes de escolher `proposta`. O callback valida o campo explícito do lote direto e as datas documentais do original no formato agrupado legado. Horários com offset são normalizados em UTC sem reduzir microssegundos. O mês analítico usa America/Fortaleza. A fonte histórica de datas do Repasse continua independente dessa projeção.
 
 A migration adiciona `endorsements.data_emissao_original timestamptz(6)`, anulável e restrita ao sequencial `000000`. A observação registra lote e candidatos em tabela restrita. Sob bloqueio da linha original, valores diferentes são registrados como conflito e o atual é preservado. A sincronia de um endosso posterior e a ausência de data em outro lote não alteram o campo.

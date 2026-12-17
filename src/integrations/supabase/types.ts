@@ -411,6 +411,7 @@ export type Database = {
       endorsements: {
         Row: {
           created_at: string
+          data_emissao_documento: string | null
           data_emissao_original: string | null
           id: string
           numero_apolice: string
@@ -422,6 +423,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          data_emissao_documento?: string | null
           data_emissao_original?: string | null
           id?: string
           numero_apolice: string
@@ -433,6 +435,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          data_emissao_documento?: string | null
           data_emissao_original?: string | null
           id?: string
           numero_apolice?: string
@@ -865,6 +868,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      reconcile_endorsement_emissions: {
+        Args: { p_batch_id: string; p_documents: Json }
+        Returns: { filled: number; conflicted: number; missing: number }
+      }
       reconcile_original_emission: {
         Args: { p_policy_number: string; p_batch_id: string; p_operation: string; p_dates: string[] }
         Returns: string

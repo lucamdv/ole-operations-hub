@@ -8,6 +8,7 @@ import {
   isOpenActiveBillingState,
   normalizeBillingResponse,
   normalizeEmissionDocument,
+  recoverDocumentEmissionObservation,
   recoverOriginalEmissionObservation,
   planBillingRefresh,
   selectMissingEndorsementDocuments,
@@ -220,23 +221,40 @@ async function loadBillingContext(syncStartedAt: Date): Promise<BillingContext> 
 }
 
 async function syncPoliciesAndEndorsements(runId: string, client: ExcelsiorMotorClient) {
-  const { originalEmissionInstant } = await import("./original-emission");
+  const { originalEmissionInstant, originalEmissionObservations } = await import("./original-emission");
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data: storedPolicies, error: storedPoliciesError } = await supabaseAdmin
     .from("policies")
-    .select("numero_apolice, endorsements(numero_endosso, data_emissao_original)");
+    .select("numero_apolice, endorsements(numero_endosso, data_emissao_original, data_emissao_documento, " +
+      "date_a:proposta->endosso_A->>data_emissao, date_b:proposta->endosso_B->>data_emissao, " +
+      "date_c:proposta->endosso_C->>data_emissao, date_d:proposta->endosso_D->>data_emissao)");
   if (storedPoliciesError) throw storedPoliciesError;
 
   const storedSequences = new Map<string, Set<string>>();
   const missingOriginalDates = new Set<string>();
-  for (const stored of (storedPolicies ?? []) as Array<{
+  type StoredDocument = {
+    numero_endosso: string;
+    data_emissao_original: string | null;
+    data_emissao_documento: string | null;
+    date_a: string | null;
+    date_b: string | null;
+    date_c: string | null;
+    date_d: string | null;
+  };
+  const missingDocuments: { policyNumber: string; stored: StoredDocument }[] = [];
+  for (const stored of (storedPolicies ?? []) as unknown as Array<{
     numero_apolice: string;
-    endorsements: Array<{ numero_endosso: string; data_emissao_original: string | null }> | null;
+    endorsements: StoredDocument[] | null;
   }>) {
     const policyNumber = basePolicyNumber({ numero_apolice: stored.numero_apolice });
     if (!policyNumber) continue;
     if (stored.endorsements?.some(item => item.numero_endosso === "000000" && !item.data_emissao_original)) {
       missingOriginalDates.add(policyNumber);
+    }
+    for (const item of stored.endorsements ?? []) {
+      if (/^\d{6}$/.test(item.numero_endosso) && item.numero_endosso !== "000000" && !item.data_emissao_documento) {
+        missingDocuments.push({ policyNumber, stored: item });
+      }
     }
     storedSequences.set(
       policyNumber,
@@ -282,6 +300,16 @@ async function syncPoliciesAndEndorsements(runId: string, client: ExcelsiorMotor
       return normalizeEmissionDocument(raw, policyNumber, documentNumber, policy.data_emissao);
     });
   });
+  const recoveredDocuments = await mapWithConcurrency(missingDocuments, documentConcurrency, async ({ policyNumber, stored }) => {
+    const dates = originalEmissionObservations(stored.date_a, stored.date_b, stored.date_c, stored.date_d);
+    if (dates.length === 1) {
+      return { numero_apolice: policyNumber, numero_endosso: stored.numero_endosso, data_emissao_documento: dates };
+    }
+    await assertRunActive(runId);
+    const document = policyNumber.slice(0, -6) + stored.numero_endosso;
+    const raw = await client.getIssuanceDocument(document).catch(() => null);
+    return recoverDocumentEmissionObservation(raw, policyNumber, document);
+  });
 
   await assertRunActive(runId);
   const updatedPolicies = groups.filter((documents) => documents.length > 0).length;
@@ -290,6 +318,7 @@ async function syncPoliciesAndEndorsements(runId: string, client: ExcelsiorMotor
     total_apolices: updatedPolicies,
     dados: groups.flat(),
     originais_pendentes: [...recoveredDates.values()].sort((a, b) => a.numero_apolice.localeCompare(b.numero_apolice)),
+    documentos_pendentes: recoveredDocuments.filter(item => item !== null),
   };
   const { persistPolicySyncPayload } = await import("@/routes/api/public/policy-sync-callback");
   return persistPolicySyncPayload(runId, payload);

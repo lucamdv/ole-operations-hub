@@ -60,15 +60,18 @@ test("analytics prospective history on PostgreSQL 17", {
         ORDER BY c.relname`)).rows;
     return createHash("sha256").update(JSON.stringify(catalog)).digest("hex");
   };
-  let protectedBefore;
+  let checkedProductionMigration = false;
   for (const name of migrationNames) {
-    if (name.endsWith("_analytics_prospective_history_production.sql")) {
-      protectedBefore = await protectedCatalogFingerprint();
-    }
+    const isProductionHistory = name.endsWith("_analytics_prospective_history_production.sql");
+    const protectedBefore = isProductionHistory ? await protectedCatalogFingerprint() : null;
     await db.exec(await readFile(new URL(name, migrations), "utf8"));
+    if (isProductionHistory) {
+      assert.equal(await protectedCatalogFingerprint(), protectedBefore);
+      checkedProductionMigration = true;
+    }
   }
-  assert.ok(protectedBefore, "Production preparation migration is included in the sequence");
-  assert.equal(await protectedCatalogFingerprint(), protectedBefore);
+  assert.ok(checkedProductionMigration, "Production preparation migration is included in the sequence");
+  const protectedBeforeActivation = await protectedCatalogFingerprint();
 
   const value = async (query, args) => (await db.query(query, args)).rows[0].value;
   const read = (section = "all") => value("SELECT homolog.analytics_read_history($1) AS value", [section]);
@@ -239,7 +242,7 @@ test("analytics prospective history on PostgreSQL 17", {
     assert.equal(await productionFinish(leaseAtPause, "2025-12-01"), "stale");
     assert.equal((await productionRead()).gaps.at(-1).reason, "capture_paused");
     assert.deepEqual((await productionRead()).events, frozen.events);
-    assert.equal(await protectedCatalogFingerprint(), protectedBefore);
+    assert.equal(await protectedCatalogFingerprint(), protectedBeforeActivation);
 
     const footprint = (await db.query(`SELECT relname, pg_total_relation_size(oid)::int AS bytes
       FROM pg_class WHERE relnamespace = $1::regnamespace AND relkind = 'r' ORDER BY relname`, [privateSchema])).rows;

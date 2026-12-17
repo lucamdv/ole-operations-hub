@@ -523,7 +523,11 @@ test("30 motores preservam a revisão aprovada com alteração isolada de data d
     ["src/lib/excelsior/motor-sync.server.ts", "async function syncBilling(", "b801a3f1b07c98e212978c9e7f893ae891b3d2dfc3752dac5859689b33594cf8"],
     ["src/lib/excelsior/motor-sync.core.ts", "interface BillingState {", "dd64b240c992eee708e332903b200deba98d010a15f4704c22afa93ed13acb4e"],
   ]) assert.equal(sha256(normalizedSource(file).split(start)[1]), expected);
-  // Snapshot of the dedicated issuance patch after review against 72a1574.
+  // The origin may change, but the billing paths, parameters and retry policy remain fixed.
+  const billingMethods = normalizedSource("src/lib/excelsior/motor-client.server.ts")
+    .split("  async listOpenBilling()")[1].split("  async testConnection()")[0];
+  assert.equal(sha256(billingMethods), "de77936a9e23e5950243f0454d8f73fd0b6cd7a64e3cd74885ed11fd8c2ffa9e");
+  // Snapshot of the source after the authorized Excelsior origin and emission metadata changes.
   assert.equal(
     sourceDigest([
       "src/lib/excelsior",
@@ -532,7 +536,7 @@ test("30 motores preservam a revisão aprovada com alteração isolada de data d
       "src/routes/api/public/billing-sync-callback.ts",
       "src/routes/api/public/policy-sync-callback.ts",
     ]),
-    "6d0673fe1b3f6928412f83e0c433540e186879bf5d6fef3a000760c2f15a7598",
+    "c6e94b0fcc438797424ba76dee409c45b6e03137891dca8d88a142d3706cbb90",
   );
 });
 

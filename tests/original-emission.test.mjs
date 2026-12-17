@@ -3,10 +3,53 @@ import test from "node:test";
 import * as motor from "../src/lib/excelsior/motor-sync.core.ts";
 const { normalizeEmissionDocument } = motor;
 import * as issuance from "../src/lib/excelsior/original-emission.ts";
+import { EXCELSIOR_API_ORIGIN, resolveExcelsiorApiOrigin } from "../src/lib/excelsior/api-origin.ts";
 
 const policy = "123456789012345678901234000000";
 const first = "2026-04-01T01:15:12.123456Z";
 const equivalent = "2026-03-31T22:15:12.123456-03:00";
+
+test("the official origin is the default and replaces retired configuration in either variable", () => {
+  const retired = "https://servicos-excelsior-prod.azure-api.net";
+  assert.equal(EXCELSIOR_API_ORIGIN, "https://api.sistemaexcelsior.com.br");
+  assert.equal(resolveExcelsiorApiOrigin(undefined, undefined), EXCELSIOR_API_ORIGIN);
+  assert.equal(resolveExcelsiorApiOrigin(retired, undefined), EXCELSIOR_API_ORIGIN);
+  assert.equal(resolveExcelsiorApiOrigin(" ", retired), EXCELSIOR_API_ORIGIN);
+  assert.equal(resolveExcelsiorApiOrigin("https://preview.example.test/", retired), "https://preview.example.test");
+  assert.throws(() => resolveExcelsiorApiOrigin("http://preview.example.test", undefined), /origem HTTPS/);
+  assert.throws(() => resolveExcelsiorApiOrigin("https://user:secret@preview.example.test/", undefined), /origem HTTPS/);
+});
+
+test("each endorsement envelope preserves its own timestamp and proposal", () => {
+  for (const [index, type] of ["A", "B", "C", "D"].entries()) {
+    const sequence = String(index + 1).padStart(6, "0");
+    const document = policy.slice(0, -6) + sequence;
+    const date = `2026-04-0${index + 2}T01:15:12.12345${index}Z`;
+    const proposta = { [`endosso_${type}`]: { numero_documento_seguradora: document,
+      data_emissao: date, [`proposta_endosso_${type}`]: { proposta: { datas: { assinatura: first } } } } };
+    const raw = { endosso: { numero_apolice: policy, numero_endosso: sequence, proposta } };
+    const row = normalizeEmissionDocument(raw, policy, document, first);
+    assert.equal(row.proposta, proposta);
+    assert.deepEqual(row.data_emissao_documento, [date]);
+    assert.equal(row.data_emissao_original, undefined);
+    assert.deepEqual(issuance.callbackDocumentEmissionDates(sequence, row), [date]);
+  }
+});
+
+test("document recovery rejects a different document and lifecycle date substitutes", () => {
+  const document = policy.slice(0, -6) + "000004";
+  assert.equal(motor.recoverDocumentEmissionObservation({ endosso: {
+    numero_apolice: policy, numero_endosso: "000003", data_emissao: first,
+  } }, policy, document), null);
+  assert.equal(motor.recoverDocumentEmissionObservation({ endosso: {
+    numero_apolice: policy, numero_endosso: "000004", proposta: { datas: { assinatura: first } },
+  } }, policy, document), null);
+  assert.equal(motor.recoverDocumentEmissionObservation({ endosso: {
+    numero_apolice: policy, numero_endosso: "000004", numero_documento: document, data_emissao: first,
+    proposta: { endosso_C: { numero_documento: policy.slice(0, -6) + "000005", data_emissao: equivalent } },
+  } }, policy, document), null);
+  assert.deepEqual(issuance.callbackDocumentEmissionDates("000000", { data_emissao_documento: [first] }), []);
+});
 
 test("original carries the envelope instant separately, with microseconds", () => {
   const proposta = { itens: [] };

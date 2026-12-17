@@ -35,6 +35,7 @@ interface PolicySource {
 interface EndorsementSource extends PolicySource {
   numero_endosso: string;
   data_emissao_original?: string | null;
+  data_emissao_documento?: string | null;
 }
 
 interface BillingSource {
@@ -167,7 +168,7 @@ function paymentTimeSources(
     const type = ["A", "B", "C", "D"].find(key => raw[`endosso_${key}`]);
     if (!type) continue;
     const header = object(raw[`endosso_${type}`]);
-    issuances.set(documentId, originalEmissionInstant(header.data_emissao));
+    issuances.set(documentId, originalEmissionInstant(row.data_emissao_documento) ?? originalEmissionInstant(header.data_emissao));
     if (type !== "A") continue;
     const description = field(object(header.proposta_endosso_A).descricao_motivo_endosso);
     const frequency = /^fatura\s+(mensal|anual)\b/.exec(statusKey(description ?? ""))?.[1];
