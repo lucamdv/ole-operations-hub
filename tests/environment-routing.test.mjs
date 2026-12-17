@@ -126,6 +126,16 @@ test("production default uses public while test operations are separate", async 
   await db.from("policies").select("id");
   assert.equal(requests[0].headers.get("accept-profile"), "public");
 });
+test("document issuance batch uses the current schema and the unit RPC stays private", async () => {
+  for (const [environment, schema] of [["preview", "homolog"], ["production", "public"]]) {
+    const { db, requests } = transport(environment);
+    await db.rpc("reconcile_endorsement_emissions", { p_batch_id: "synthetic-run", p_documents: [] });
+    assert.throws(() => db.rpc("reconcile_endorsement_emission", {}), /fora do escopo/);
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].url, /\/rpc\/reconcile_endorsement_emissions$/);
+    assert.equal(requests[0].headers.get("content-profile"), schema);
+  }
+});
 test("shared roles remain readable in public but identity writes are blocked", async () => {
   const { db, requests } = transport("preview");
   await db.from("user_roles").select("role");
