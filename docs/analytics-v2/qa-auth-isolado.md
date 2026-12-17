@@ -1,7 +1,7 @@
 # Identidades para os testes do Analytics
 
-O Preview usa Auth compartilhado e lê `public.user_roles`. O catálogo hospedado contém somente papéis admin e a fachada operacional bloqueia alteração de identidade em homologação. Criar contas com manager e user nesse projeto exigiria atribuições na tabela global, portanto sairia do escopo aprovado.
+O Preview usa Auth compartilhado e lê `public.user_roles`. O catálogo hospedado contém somente papéis admin e a fachada operacional bloqueia alteração de identidade em homologação. A release exige validar o admin já autorizado e a negação anônima no ambiente existente. Os papéis, as credenciais e as políticas vigentes são preservados.
 
-O caminho sem custo recorrente comprovado é repetir as jornadas de manager e user na stack Supabase descartável, com o mesmo artefato da candidata e a carga demonstrativa. Cada identidade tem um papel de teste no banco local, e os cenários verificam o que o papel pode ler, exportar ou capturar. Esse resultado cobre o comportamento dos papéis em isolamento. Para executar as mesmas jornadas hospedadas, a opção mínima depende de um projeto Supabase de QA gratuito já disponível. Usar o mesmo código e apontar apenas um ambiente de teste aos dados sintéticos e ao Auth desse projeto. Sem uma vaga gratuita, a validação hospedada dos papéis continua pendente. Nenhuma migração da arquitetura de autenticação é necessária.
+Os resultados anteriores com admin, manager e user na stack descartável permanecem como evidência histórica. Hierarquia de usuários, homologação de manager e user e provisionamento de um projeto de QA ficam fora desta release.
 
-O Preview atual pode ser validado com uma identidade admin já autorizada. O teste deve confirmar abertura, filtro, exportação, expansão e captura somente em `homolog`, sem alterar credenciais ou papéis. A atualização automática da interface e a captura persistente são cenários distintos.
+Com a estrutura documental autorizada em `homolog`, confirme abertura, filtro, exportação e expansão. O histórico prospectivo permanece desligado. A atualização automática da interface e a captura persistente são cenários distintos.

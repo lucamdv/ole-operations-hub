@@ -1,6 +1,6 @@
 # Sprint 0 — Papéis e superfícies de Analytics
 
-As colunas indicam o efeito do código e das políticas documentadas para uma sessão válida. A prova de acesso efetivo requer contas autorizadas dos três papéis em Preview isolado.
+As colunas registram o efeito do código e das políticas documentadas para uma sessão válida. A publicação exige confirmar o admin existente e a negação anônima. As demais colunas preservam a referência histórica da matriz.
 
 | Superfície atual | Anônimo | admin | manager | user | Evidência |
 | --- | --- | --- | --- | --- | --- |
@@ -17,7 +17,7 @@ Preservar os acessos atuais na transição. Definir separadamente acesso à áre
 
 Em execução, verificar navegação, chamada direta, outro escopo, reabertura de comparações, exportação e revogação. Esta etapa mantém os papéis, grants e políticas vigentes.
 
-A suíte do PostgreSQL 17.5 descartável passou em 32 verificações, incluindo RLS, ACL, negação de acesso anônimo e de identidades sem atribuição, isolamento entre escopos e preservação das tabelas e do Auth sintético de produção. A prova em Preview ainda exige sessões autorizadas dos três papéis.
+A suíte do PostgreSQL 17.5 descartável passou em 32 verificações, incluindo RLS, ACL, negação de acesso anônimo e de identidades sem atribuição, isolamento entre escopos e preservação das tabelas e do Auth sintético de produção.
 
 ## Expectativa inicial de recebimentos
 

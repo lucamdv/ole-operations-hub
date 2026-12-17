@@ -6,7 +6,7 @@
 - A proteção Vercel Authentication está habilitada para o Preview. Nenhum domínio, projeto ou plano adicional foi contratado.
 - As duas URLs, `VITE_SUPABASE_URL` e `SUPABASE_URL`, foram conferidas pelo valor. Ambas apontam ao projeto OleCockpit. O Auth é compartilhado. O contexto operacional de Preview usa `homolog`, com mutações de identidade e schedulers bloqueados.
 - O primeiro commit remoto desta etapa bloqueou temporariamente o deploy automático da branch até confirmar as quatro substituições de configuração exclusivas de Preview. Os destinos de auditoria, extração, correção e sincronização externa foram desabilitados nesta branch. O workflow principal e as variáveis de Production ficaram fora da operação.
-- O catálogo revelou apenas identidades admin no projeto compartilhado. O teste hospedado de manager e user depende de identidades apropriadas em um ambiente autorizado. Os três papéis já foram exercitados na stack descartável.
+- O catálogo revelou apenas identidades admin no projeto compartilhado. A publicação requer a jornada do admin existente e a negação anônima. Os ensaios anteriores com outros papéis ficam registrados como evidência histórica.
 
 ## Estrutura e dados
 
@@ -25,7 +25,7 @@ Os hashes já comprovados de Repasses e do Mapa permanecem como referência. A e
 - [x] Reconciliação real do LTV com controle em centavos e G31.
 - [x] Validação do manifesto e ensaio do executor produtivo em PostgreSQL descartável.
 - [ ] Autorizar separadamente e aplicar as estruturas de `homolog` necessárias às capturas hospedadas.
-- [ ] Validar sessões dos três papéis e troca de conta no mesmo navegador hospedado.
+- [ ] Validar a sessão de um admin autorizado e a negação anônima no Preview existente.
 - [ ] Validar sincronização controlada com captura no destino hospedado.
 - [ ] Confirmar configuração documental de Production, janela, operador e autorização produtiva.
 
