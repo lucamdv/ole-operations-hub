@@ -3,7 +3,7 @@ import {
   assertProductionExternalAccess,
   getOperationalContext,
 } from "../environment/context.server";
-import { resolveExcelsiorApiOrigin } from "./api-origin.ts";
+import { EXCELSIOR_API_ORIGIN, resolveExcelsiorApiOrigin } from "./api-origin.ts";
 
 interface MotorClientConfig {
   username: string;
@@ -113,6 +113,7 @@ export class ExcelsiorMotorClient {
     options: { attempts?: number; timeoutMs?: number } = {},
   ): Promise<unknown> {
     assertProductionExternalAccess();
+    if (url.origin !== EXCELSIOR_API_ORIGIN) throw new Error("Use a origem oficial da API Excelsior.");
     const attempts = options.attempts ?? 3;
     const timeoutMs = options.timeoutMs ?? this.config.requestTimeoutMs;
     let lastError: unknown;
@@ -121,8 +122,8 @@ export class ExcelsiorMotorClient {
       try {
         response = await fetch(url, {
           ...init,
-          redirect: "error",
           headers: { Accept: "application/json", ...init.headers },
+          redirect: "manual",
           signal: AbortSignal.timeout(timeoutMs),
         });
         if (response.ok) {

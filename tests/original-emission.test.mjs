@@ -15,7 +15,7 @@ test("the official origin is the default and replaces retired configuration in e
   assert.equal(resolveExcelsiorApiOrigin(undefined, undefined), EXCELSIOR_API_ORIGIN);
   assert.equal(resolveExcelsiorApiOrigin(retired, undefined), EXCELSIOR_API_ORIGIN);
   assert.equal(resolveExcelsiorApiOrigin(" ", retired), EXCELSIOR_API_ORIGIN);
-  assert.equal(resolveExcelsiorApiOrigin("https://preview.example.test/", retired), "https://preview.example.test");
+  assert.throws(() => resolveExcelsiorApiOrigin("https://preview.example.test/", retired), /origem oficial/);
   assert.throws(() => resolveExcelsiorApiOrigin("http://preview.example.test", undefined), /origem HTTPS/);
   assert.throws(() => resolveExcelsiorApiOrigin("https://user:secret@preview.example.test/", undefined), /origem HTTPS/);
 });

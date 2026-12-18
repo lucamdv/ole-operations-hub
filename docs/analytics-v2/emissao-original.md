@@ -2,7 +2,7 @@
 
 ## Origem oficial e datas dos endossos
 
-O cliente usa `https://api.sistemaexcelsior.com.br`. `EXCELSIOR_SERVICES_BASE_URL` tem prioridade e `EXCELSIOR_CONTRACTS_BASE_URL` continua como alias. Uma configuração com a origem descontinuada resolve para a origem oficial. Configurações deliberadas de isolamento seguem apontando para o destino configurado. Login, listagem, contrato e detalhe de emissão usam a mesma origem HTTPS, com Bearer após o login. A qualificação verifica cobrança aberta, quitada e individual separadamente. Valide também o tráfego do runtime da Vercel antes de promover o código.
+O cliente usa `https://api.sistemaexcelsior.com.br`. `EXCELSIOR_SERVICES_BASE_URL` tem prioridade e `EXCELSIOR_CONTRACTS_BASE_URL` continua como alias. Uma configuração com a origem descontinuada resolve para a origem oficial. Outras origens são rejeitadas antes de qualquer envio de credenciais. Login, listagem, contrato e detalhe de emissão usam a mesma origem HTTPS, com Bearer após o login. A qualificação verifica cobrança aberta, quitada e individual separadamente. Valide também o tráfego do runtime da Vercel antes de promover o código.
 
 A data do original `000000` continua em `endorsements.data_emissao_original`. A migration `20261217120000_analytics_endorsement_issuance.sql` propõe a coluna `endorsements.data_emissao_documento` para os demais documentos. As duas colunas têm precisão de microssegundos. A normalização usa o envelope do próprio documento. O callback envia as datas de endossos por lote a uma RPC, com a chave da apólice e o sequencial de cada documento. Um lote repetido conserva o resultado. Um conflito fica na trilha e preserva a data anterior. A recuperação não precisa reaplicar a proposta nem o consolidado da apólice.
 
