@@ -495,7 +495,12 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
       referenceDate,
     );
 
+    const approvedPredecessors = readApprovedPredecessors(process.env, operationalContext);
+
     console.info("[analytics] agregados calculados", {
+      approvedReplacementCount: approvedPredecessors.size,
+      operationalScope: operationalContext.scope,
+      referenceDate,
       policies: policies.length,
       emissions: emissions.length,
       billing: billing.length,
@@ -521,7 +526,7 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
       asOf: referenceDate,
       thresholdDays: financialHealth.thresholdDays,
       policyStatuses,
-      approvedPredecessors: readApprovedPredecessors(process.env, operationalContext),
+      approvedPredecessors,
       collectionBounds,
       insuredByPolicy: approvedHistoricalInsured(insuredByPolicy, emissions),
     });
