@@ -349,7 +349,8 @@ test("cliente do MOTOR mantém credenciais apenas no servidor e usa HTTPS", asyn
   assert.match(source, /process\.env\.EXCELSIOR_API_USERNAME/);
   assert.match(source, /process\.env\.EXCELSIOR_API_PASSWORD/);
   assert.match(source, /resolveExcelsiorApiOrigin/);
-  assert.match(source, /redirect: "error"/);
+  assert.match(source, /redirect: "manual"/);
+  assert.equal((source.match(/\bredirect:/g) ?? []).length, 1);
   assert.doesNotMatch(source, /N8N_/);
 });
 

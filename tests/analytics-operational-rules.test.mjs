@@ -517,7 +517,7 @@ test("29 Repasses Excelsior preserva o gráfico, as fontes, as regras e o pipeli
     assert.equal(sha256(normalizedSource(file).split(start)[1].split(end)[0]), expected, file);
   }
 });
-test("30 motores preservam a revisão aprovada com alteração isolada de data de emissão", () => {
+test("30 motores preservam a revisão aprovada de emissão e transporte", () => {
   // Billing sections must still match the baseline before the approved issuance patch.
   for (const [file, start, expected] of [
     ["src/lib/excelsior/motor-sync.server.ts", "async function syncBilling(", "b801a3f1b07c98e212978c9e7f893ae891b3d2dfc3752dac5859689b33594cf8"],
@@ -527,7 +527,7 @@ test("30 motores preservam a revisão aprovada com alteração isolada de data d
   const billingMethods = normalizedSource("src/lib/excelsior/motor-client.server.ts")
     .split("  async listOpenBilling()")[1].split("  async testConnection()")[0];
   assert.equal(sha256(billingMethods), "de77936a9e23e5950243f0454d8f73fd0b6cd7a64e3cd74885ed11fd8c2ffa9e");
-  // Snapshot of the source after the authorized Excelsior origin and emission metadata changes.
+  // Pin the reviewed source, including the exact origin and redirect mode from the hotfix.
   assert.equal(
     sourceDigest([
       "src/lib/excelsior",
@@ -536,7 +536,7 @@ test("30 motores preservam a revisão aprovada com alteração isolada de data d
       "src/routes/api/public/billing-sync-callback.ts",
       "src/routes/api/public/policy-sync-callback.ts",
     ]),
-    "c6e94b0fcc438797424ba76dee409c45b6e03137891dca8d88a142d3706cbb90",
+    "15d2192b10451aa72423ca5cc0622b65b11e224f8384261fa54e6973ae4830c2",
   );
 });
 
