@@ -1,10 +1,11 @@
 import manifest from "./production-replacement-manifest.json" with { type: "json" };
+import { resolveOperationalScope } from "../environment/scope.ts";
 import { readApprovedPredecessors } from "./approved-replacements.ts";
 import { replacementFingerprint } from "./production-replacement-fingerprint.server.ts";
 
 export { replacementFingerprint } from "./production-replacement-fingerprint.server.ts";
 
-const production = { environment: "production", scope: "production" } as const;
+const production = resolveOperationalScope({ vercelEnvironment: "production", source: "manual" });
 
 /** Validates the set that the financial reader will actually use, without logging it. */
 export function assertProductionReplacementManifest(
