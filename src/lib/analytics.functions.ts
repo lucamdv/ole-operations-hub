@@ -19,6 +19,7 @@ import {
 import { derivePaidActivePremiums } from "@/lib/analytics/paid-active";
 import { buildFinancialReadModel, type FinancialReadModel } from "@/lib/analytics/financial-read-model";
 import { readApprovedPredecessors } from "@/lib/analytics/approved-replacements";
+import { assertProductionReplacementManifest } from "@/lib/analytics/production-replacement-manifest.server";
 import type { GeographicAnalytics } from "@/lib/analytics/geography";
 import type { PortfolioPosition } from "@/lib/analytics/portfolio-history";
 import type { PortfolioProfile } from "@/lib/analytics/portfolio-profile-summary";
@@ -495,7 +496,9 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
       referenceDate,
     );
 
-    const approvedPredecessors = readApprovedPredecessors(process.env, operationalContext);
+    const approvedPredecessors = operationalContext.scope === "production"
+      ? assertProductionReplacementManifest(process.env)
+      : readApprovedPredecessors(process.env, operationalContext);
 
     console.info("[analytics] agregados calculados", {
       approvedReplacementCount: approvedPredecessors.size,
