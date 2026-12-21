@@ -127,24 +127,37 @@ test("mapa de segurados deduplica apólices e composições de situação sem di
   assert.doesNotMatch(JSON.stringify(geo), /POLICY|97000000|SENSITIVE/);
 });
 
-test("mapa de segurados preserva limiar, validação de identidade e conflito de território", () => {
+test("uma pessoa aparece no país, na UF e na cidade sem liberar métricas protegidas", () => {
+  const source = policies(1);
+  const identities = new Map(source.map(({ policyNumber, proposal }) => [policyNumber, proposal.partes[0].documentos_identificacao[0].valor_identificacao]));
+  const geo = deriveGeographicAnalytics(source, position, identities);
+  for (const code of ["BR", "23", "2304400"]) {
+    assert.equal(readGeographicMetric(geo, code, "insured", active), 1);
+    for (const metric of ["capital", "policies", "delinquencyRate"]) {
+      assert.equal(readGeographicMetric(geo, code, metric, active), null);
+    }
+  }
+  assert.doesNotMatch(JSON.stringify(geo), /POLICY|97000000|cpf/i);
+});
+
+test("mapa de segurados preserva validação de identidade e conflito de território", () => {
   const source = [...policies(6), policy(21, { cpf: 1, city: "Sobral" }), policy(22, { cpf: 2, uf: "SP", city: "São Paulo" })];
   const identities = new Map(source.map(({ policyNumber, proposal }) => [policyNumber, proposal.partes[0].documentos_identificacao[0].valor_identificacao]));
   const geo = deriveGeographicAnalytics(source, position, identities);
   assert.equal(readGeographicMetric(geo, "23", "insured", active), 5);
-  assert.equal(readGeographicMetric(geo, "2304400", "insured", active), null);
+  assert.equal(readGeographicMetric(geo, "2304400", "insured", active), 4);
   assert.equal(readGeographicMetric(geo, "35", "insured", active), null);
   assert.equal(readGeographicMetric(geo, "23", "insured", []), null);
   assert.equal(readGeographicMetric(deriveGeographicAnalytics(source, position), "23", "insured", active), null);
 });
 
-test("mapa preserva o recorte ativo e suprime a união que revelaria sobreposição pequena", () => {
+test("mapa conta uma vez o segurado presente em duas situações", () => {
   const source = [...policies(6), ...policies(5, 21, { state: "CANCELADA" }), policy(42, { cpf: 1, state: "CANCELADA" })];
   const identities = new Map(source.map(({ policyNumber, proposal }) => [policyNumber, proposal.partes[0].documentos_identificacao[0].valor_identificacao]));
   const geo = deriveGeographicAnalytics(source, position, identities);
   assert.equal(readGeographicMetric(geo, "2304400", "insured", active), 6);
   assert.equal(readGeographicMetric(geo, "2304400", "insured", ["CANCELADA"]), 6);
-  assert.equal(readGeographicMetric(geo, "2304400", "insured", ["ATIVA", "CANCELADA"]), null);
+  assert.equal(readGeographicMetric(geo, "2304400", "insured", ["ATIVA", "CANCELADA"]), 11);
 });
 
 test("as oito combinações de situação reagem a pequenas células e não recuperam grupo por diferença", () => {
