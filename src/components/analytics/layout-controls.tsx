@@ -152,7 +152,7 @@ export function AnalyticsPresentationControl({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="ghost" className="analytics-command min-h-11" title="Apresentar" disabled={ids.length === 0}>
+        <Button variant="ghost" className="analytics-command min-h-11" title="Apresentar" data-analytics-presentation disabled={ids.length === 0}>
           <Presentation aria-hidden="true" className="size-4" />
           <span className="analytics-command-label">Apresentar</span>
         </Button>

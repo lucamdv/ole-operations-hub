@@ -65,7 +65,9 @@ test("shell autenticado mantém a rolagem na área correta antes e depois da exp
         const restored = await dimensions(page);
         assertRoot(restored);
         assert.equal(restored.mainScroll, before.mainScroll);
-        assert.equal(await opener.evaluate(element => document.activeElement === element), true);
+        await page.waitForFunction(() => document.activeElement === document.querySelector(
+          '[data-analytics-panel="cohorts"] [data-analytics-expand]',
+        ));
         await page.mouse.move(width / 2, height * 0.65);
         await page.mouse.wheel(0, -450);
         assertRoot(await dimensions(page));

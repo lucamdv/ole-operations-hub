@@ -89,7 +89,7 @@ export function AnalyticsDashboard({
   }>();
   const workspace = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const requestFocus = useRef<HTMLElement | null>(null);
+  const returnFocusSelector = useRef<string | null>(null);
   const dashboardScroll = useRef(0);
   const focusedId = view?.ids[view.index];
   const expanded = Boolean(focusedId);
@@ -136,20 +136,26 @@ export function AnalyticsDashboard({
     return () => {
       scroller.style.overflowY = previousOverflow;
       scroller.scrollTop = dashboardScroll.current;
-      requestFocus.current?.focus({ preventScroll: true });
     };
   }, [expanded]);
 
   useEffect(() => {
-    if (!focusedId) return;
-    const frame = requestAnimationFrame(() => closeButton.current?.focus());
+    if (!focusedId && !returnFocusSelector.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (focusedId) {
+        closeButton.current?.focus({ preventScroll: true });
+      } else if (returnFocusSelector.current) {
+        workspace.current?.querySelector<HTMLElement>(returnFocusSelector.current)?.focus({ preventScroll: true });
+        returnFocusSelector.current = null;
+      }
+    });
     return () => cancelAnimationFrame(frame);
   }, [focusedId]);
 
   function openView(ids: AnalyticsChartId[], presentation: boolean) {
     dashboardScroll.current = workspace.current?.closest<HTMLElement>("[data-app-scroll]")?.scrollTop ?? 0;
-    requestFocus.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    returnFocusSelector.current = presentation ? "[data-analytics-presentation]"
+      : `[data-analytics-panel="${ids[0]}"] [data-analytics-expand]`;
     setView({ ids, index: 0, presentation });
   }
 

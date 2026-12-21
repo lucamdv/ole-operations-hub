@@ -76,6 +76,7 @@ export function AnalyticsPanelTools({
           variant="ghost"
           className="size-11 p-0"
           title="Expandir painel"
+          data-analytics-expand
           aria-label={`Expandir ${title}`}
           onClick={onExpand}
         >
