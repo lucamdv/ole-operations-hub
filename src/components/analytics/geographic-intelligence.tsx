@@ -792,7 +792,7 @@ export function GeographicIntelligence({
           <div className="geo-method-notes">
             <p>{GEOGRAPHIC_METRICS[metric].description}{metric === "delinquencyRate" && aggregates?.delinquencyDays
               ? ` Régua de ${aggregates.delinquencyDays} dias.` : ""}</p>
-            {metric !== "population" && (
+            {metric !== "population" && metric !== "insured" && (
               <p>
                 Valores da posição atual exigem território reconhecido e uma base suficiente para
                 preservar a privacidade.

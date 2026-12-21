@@ -196,58 +196,20 @@ function publishInsuredTerritories(
   cells: GeographicAnalytics["cells"],
   people: ReadonlyMap<string, { states: Set<PortfolioState>; territories: Territory[] }>,
 ) {
-  const populations = new Map<number, Contribution[]>();
-  for (const [subject, { states, territories }] of people) {
-    const statesOfResidence = new Set(territories.map(({ stateCode }) => stateCode));
-    if (statesOfResidence.size !== 1) continue;
-    const municipalities = new Set(territories.flatMap(({ municipalityCode }) => municipalityCode ?? []));
-    const territory = {
-      stateCode: territories[0]!.stateCode,
-      municipalityCode: municipalities.size === 1 ? [...municipalities][0]! : null,
-    };
-    const mask = geographicScopeMask([...states]);
-    const population = populations.get(mask) ?? [];
-    population.push({ territory, subject, value: 1 });
-    populations.set(mask, population);
-  }
-
-  // Disjoint membership groups prevent differences between overlapping DP-22 filters
-  // from revealing the size of an otherwise suppressed group.
-  const regions = new Map<string, { membership: number; count: number; released: boolean }[]>();
-  function survey(
-    population: Contribution[],
-    note: (code: string, rows: readonly Contribution[], released: boolean) => void,
-  ) {
-    const national = isPublishable(population, "insured");
-    note("BR", population, national);
-    const states = protectComplement(population, (row) => row.territory?.stateCode, "insured");
-    for (const [stateCode, group] of states.groups) {
-      const stateReleased = national && states.releasable.has(stateCode);
-      note(stateCode, group, stateReleased);
-      const cities = protectComplement(group, (row) => row.territory?.municipalityCode, "insured");
-      for (const [code, cityRows] of cities.groups) {
-        note(code, cityRows, stateReleased && cities.releasable.has(code));
+  // One verified person per selected scope, even with policies in multiple states.
+  for (const { states, territories } of people.values()) {
+    const ufs = new Set(territories.map(({ stateCode }) => stateCode));
+    if (ufs.size !== 1) continue;
+    const cities = new Set(territories.flatMap(({ municipalityCode }) => municipalityCode ?? []));
+    const codes = ["BR", territories[0]!.stateCode];
+    if (cities.size === 1) codes.push([...cities][0]!);
+    const membership = geographicScopeMask([...states]);
+    for (let mask = 1; mask < 1 << CONTRACT_STATES.length; mask++) {
+      if (!(mask & membership)) continue;
+      for (const code of codes) {
+        const cell = ((cells[code] ??= {})[mask] ??= {});
+        cell.insured = (cell.insured ?? 0) + 1;
       }
-    }
-  }
-  for (const [membership, population] of populations) {
-    survey(population, (code, rows, released) => {
-      const region = regions.get(code) ?? [];
-      region.push({ membership, count: rows.length, released });
-      regions.set(code, region);
-    });
-  }
-  for (const mask of [1, 2, 4]) {
-    const population = [...populations].flatMap(([membership, rows]) => membership & mask ? rows : []);
-    survey(population, (code, rows, released) => {
-      if (released) ((cells[code] ??= {})[mask] ??= {}).insured = rows.length;
-    });
-  }
-  for (const [code, groups] of regions) {
-    for (const mask of [3, 5, 6, 7]) {
-      const selected = groups.filter(({ membership }) => Boolean(mask & membership));
-      if (!selected.length || selected.some(({ released }) => !released)) continue;
-      ((cells[code] ??= {})[mask] ??= {}).insured = selected.reduce((total, { count }) => total + count, 0);
     }
   }
 }

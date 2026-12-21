@@ -15,7 +15,7 @@ export const GEOGRAPHIC_METRICS = {
   insured: {
     label: "Quantidade de segurados",
     format: "count",
-    description: "Segurados distintos com identidade comprovada e território reconhecido. Células pequenas são protegidas.",
+    description: "Segurados distintos com identidade comprovada e território reconhecido. Inclui localidades com apenas um segurado.",
   },
   monthlyPremium: {
     label: "Prêmio mensal",
