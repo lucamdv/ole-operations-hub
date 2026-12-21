@@ -8,13 +8,13 @@ export interface RecurrencePeriodInput {
   endDate: string;
 }
 
-export const operationKpisQuery = (slaHours = 24, recurrence?: RecurrencePeriodInput) =>
+export const operationKpisQuery = (slaHours = 24, recurrence?: RecurrencePeriodInput, delinquencyDays = 10) =>
   queryOptions({
-    queryKey: ["kpis", "operation", slaHours, recurrence] as const,
-    queryFn: () => getOperationKpis({ data: { slaHours, recurrence } }),
+    queryKey: ["kpis", "operation", slaHours, recurrence, delinquencyDays] as const,
+    queryFn: () => getOperationKpis({ data: { slaHours, recurrence, delinquencyDays } }),
     staleTime: 60_000,
   });
 
-export function useOperationKpis(slaHours = 24, recurrence?: RecurrencePeriodInput) {
-  return useQuery(operationKpisQuery(slaHours, recurrence));
+export function useOperationKpis(slaHours = 24, recurrence?: RecurrencePeriodInput, delinquencyDays = 10) {
+  return useQuery(operationKpisQuery(slaHours, recurrence, delinquencyDays));
 }

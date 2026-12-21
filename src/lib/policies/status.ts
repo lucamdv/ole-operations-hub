@@ -3,9 +3,18 @@ import type { BillingRecord } from "@/lib/billing/status";
 export type PolicyStatus =
   "PAGA" | "ABERTA" | "ATRASADA" | "INADIMPLENTE" | "SUSPENSA" | "CANCELADA";
 
+export const POLICY_CONTRACT_STATES = ["ATIVA", "SUSPENSA", "CANCELADA"] as const;
+export type PolicyContractState = (typeof POLICY_CONTRACT_STATES)[number];
+
+export function policyContractState(status: PolicyStatus): PolicyContractState {
+  return status === "CANCELADA" || status === "SUSPENSA" ? status : "ATIVA";
+}
+
 export interface PolicyEndorsementSignal {
   tipo_endosso: string | null;
   motivo_endosso: string | null;
+  codigo_motivo_endosso?: string | null;
+  tipo_cancelamento?: string | null;
   sequencial?: string | null;
   numero_endosso_cancelado?: string | null;
 }
@@ -17,6 +26,8 @@ export interface PolicyStatusRules {
 
 export interface PolicyStatusInfo {
   status: PolicyStatus;
+  contractState: PolicyContractState;
+  lastContractEvent?: { sequence: string | null; type: string; reason: string; cancellationType: string | null };
   dataVencimento: string | null;
   oldestOverdueDate: string | null;
   daysOverdue: number;
@@ -86,19 +97,8 @@ function isPaidBilling(row: BillingRecord): boolean {
   return status.startsWith("TOTAL") || status.startsWith("PAG") || status.startsWith("QUIT");
 }
 
-function hasEndorsementReason(
-  endorsements: PolicyEndorsementSignal[],
-  type: "A" | "C",
-  reasonFragment: string,
-): boolean {
-  return endorsements.some(
-    (endorsement) =>
-      normalized(endorsement.tipo_endosso) === type &&
-      normalized(endorsement.motivo_endosso).includes(reasonFragment),
-  );
-}
-
 const ORIGINAL = "000000";
+const TERMINATION = /\b(?:RESILICAO|RESCISAO|DESISTENCIA)\b/;
 
 /** A short sequence or a complete document number belonging to this policy. */
 export function policyDocumentSequence(
@@ -119,29 +119,31 @@ export function policyDocumentSequence(
 function documentChain(endorsements: PolicyEndorsementSignal[], rows: BillingRecord[]) {
   if (!endorsements.some((item) => normalized(item.tipo_endosso) === "C")) return null;
 
-  const documents = new Map<string, { type: string; target: string | null }>([
-    [ORIGINAL, { type: "", target: null }],
+  const documents = new Map<string, { type: string; target: string | null; action: string }>([
+    [ORIGINAL, { type: "", target: null, action: "" }],
   ]);
   let lastSequence = 0;
   for (const item of endorsements) {
     const sequence = policyDocumentSequence(item.sequencial);
     const type = normalized(item.tipo_endosso);
+    const action = normalized(item.tipo_cancelamento);
     if (sequence === ORIGINAL && !type) continue;
     if (!sequence || sequence === ORIGINAL || !["A", "B", "C"].includes(type)) return null;
     const target = type === "C" ? policyDocumentSequence(item.numero_endosso_cancelado) : null;
     if (type === "C" && (!target || target >= sequence)) return null;
     const previous = documents.get(sequence);
-    if (previous && (previous.type !== type || previous.target !== target)) return null;
-    documents.set(sequence, { type, target });
+    if (previous && (previous.type !== type || previous.target !== target || previous.action !== action)) return null;
+    documents.set(sequence, { type, target, action });
     lastSequence = Math.max(lastSequence, Number(sequence));
   }
 
   const cancelled = new Set<string>();
-  for (const { target } of documents.values()) {
+  const ordered = [...documents].sort(([a], [b]) => b.localeCompare(a));
+  for (const [sequence, { target, action }] of ordered) {
     if (!target) continue;
     const document = documents.get(target);
-    if (!document || document.type === "C") return null;
-    cancelled.add(target);
+    if (!document || (document.type === "C" && action !== "ANULACAO")) return null;
+    if (!cancelled.has(sequence)) cancelled.add(target);
   }
 
   const hasSurvivor = [...documents].some(([seq, doc]) => doc.type !== "C" && !cancelled.has(seq));
@@ -157,6 +159,35 @@ function documentChain(endorsements: PolicyEndorsementSignal[], rows: BillingRec
         (isCancelledBilling(row) || (cancelled.has(seq) && isPaidBilling(row)));
     });
   return { cancelled, hasSurvivor, closed };
+}
+
+function lastContractEvent(endorsements: PolicyEndorsementSignal[], chain: ReturnType<typeof documentChain>) {
+  const known = new Set(endorsements.filter(item => normalized(item.tipo_endosso) !== "C")
+    .map(item => policyDocumentSequence(item.sequencial)));
+  known.add(ORIGINAL);
+  const events = endorsements.flatMap((item) => {
+    const sequence = policyDocumentSequence(item.sequencial);
+    if (sequence && chain?.cancelled.has(sequence)) return [];
+    const type = normalized(item.tipo_endosso);
+    const action = normalized(item.tipo_cancelamento);
+    const code = normalized(item.codigo_motivo_endosso).replaceAll("_", " ");
+    const reason = code || normalized(item.motivo_endosso).replaceAll("_", " ");
+    const target = policyDocumentSequence(item.numero_endosso_cancelado);
+    const validAnnulling = type === "C" && action === "ANULACAO" && sequence &&
+      target && target < sequence && known.has(target);
+    const termination = TERMINATION.exec(type === "A" ? normalized(item.motivo_endosso).replaceAll("_", " ") : reason);
+    let state: PolicyContractState;
+    if (termination && (type === "A" || validAnnulling)) state = "CANCELADA";
+    else if (type === "C" && action !== "SUBSTITUICAO" && /INADIMPL/.test(reason)) state = "SUSPENSA";
+    else if (type === "A" && sequence && reason === "REATIVACAO" && (!endorsements.some(e => normalized(e.tipo_endosso) === "C") || chain)) state = "ATIVA";
+    else return [];
+    const eventReason = state === "SUSPENSA" ? "INADIMPLENCIA" : state === "ATIVA" ? "REATIVACAO" : termination![0];
+    return [{ state, sequence, type, reason: eventReason, cancellationType: action || null }];
+  }).sort((a, b) => (b.sequence ?? "").localeCompare(a.sequence ?? ""));
+  const reactivation = events.find(event => event.state === "ATIVA");
+  const eligible = events.filter(event => event.state !== "ATIVA" &&
+    (event.state === "SUSPENSA" || !reactivation?.sequence || !event.sequence || event.sequence >= reactivation.sequence));
+  return eligible.find(event => event.state === "CANCELADA") ?? eligible[0] ?? reactivation;
 }
 
 /**
@@ -180,14 +211,12 @@ export function derivePolicyStatus(
   );
   const today = referenceDate(options.referenceAt ?? Date.now());
   const chain = documentChain(endorsements, rows);
-  const rescinded = endorsements.some((endorsement) => {
-    const sequence = policyDocumentSequence(endorsement.sequencial);
-    return normalized(endorsement.tipo_endosso) === "A" &&
-      /\b(?:RESILICAO|RESCISAO|DESISTENCIA)\b/.test(normalized(endorsement.motivo_endosso).replaceAll("_", " ")) &&
-      (!sequence || !chain?.cancelled.has(sequence));
-  });
-  const suspended = !rescinded && hasEndorsementReason(endorsements, "C", "INADIMPL");
-  const closed = !suspended && chain?.closed;
+  const event = lastContractEvent(endorsements, chain);
+  const suspended = event?.state === "SUSPENSA";
+  const closed = !suspended && event?.state !== "ATIVA" && chain?.closed;
+  const eventEvidence = event && {
+    sequence: event.sequence, type: event.type, reason: event.reason, cancellationType: event.cancellationType,
+  };
   const activeRows = rows.filter((row) => {
     if (isCancelledBilling(row)) return false;
     const sequence = policyDocumentSequence(row.numero_endosso, row.numero_apolice);
@@ -200,9 +229,11 @@ export function derivePolicyStatus(
     .sort();
   const dataVencimento = unpaidDueDates[0] ?? null;
 
-  if (rescinded || closed) {
+  if (event?.state === "CANCELADA" || closed) {
     return {
       status: "CANCELADA",
+      contractState: "CANCELADA",
+      lastContractEvent: eventEvidence,
       dataVencimento,
       oldestOverdueDate: null,
       daysOverdue: 0,
@@ -214,6 +245,8 @@ export function derivePolicyStatus(
   if (suspended) {
     return {
       status: "SUSPENSA",
+      contractState: "SUSPENSA",
+      lastContractEvent: eventEvidence,
       dataVencimento,
       oldestOverdueDate: null,
       daysOverdue: 0,
@@ -228,6 +261,8 @@ export function derivePolicyStatus(
   if (oldestOverdueDate && daysOverdue >= delinquencyAfterDays) {
     return {
       status: "INADIMPLENTE",
+      contractState: "ATIVA",
+      lastContractEvent: eventEvidence,
       dataVencimento,
       oldestOverdueDate,
       daysOverdue,
@@ -237,6 +272,8 @@ export function derivePolicyStatus(
   if (oldestOverdueDate) {
     return {
       status: "ATRASADA",
+      contractState: "ATIVA",
+      lastContractEvent: eventEvidence,
       dataVencimento,
       oldestOverdueDate,
       daysOverdue,
@@ -246,6 +283,8 @@ export function derivePolicyStatus(
   if (unpaidRows.length > 0 || activeRows.length === 0) {
     return {
       status: "ABERTA",
+      contractState: "ATIVA",
+      lastContractEvent: eventEvidence,
       dataVencimento,
       oldestOverdueDate: null,
       daysOverdue: 0,
@@ -254,6 +293,8 @@ export function derivePolicyStatus(
   }
   return {
     status: "PAGA",
+    contractState: "ATIVA",
+    lastContractEvent: eventEvidence,
     dataVencimento: null,
     oldestOverdueDate: null,
     daysOverdue: 0,
@@ -273,7 +314,7 @@ export function policyStatusDescription(
     case "CANCELADA":
       return info.cancelamentoDocumental
         ? "Emissão cancelada por endosso C, sem documento vigente na cadeia documental"
-        : "Endosso A com encerramento contratual";
+        : "Encerramento por motivo contratual no endosso vigente";
     case "SUSPENSA":
       return "Endosso C com motivo de inadimplência";
     case "INADIMPLENTE":

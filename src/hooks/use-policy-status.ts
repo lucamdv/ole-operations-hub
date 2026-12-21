@@ -17,15 +17,17 @@ export function usePolicyStatusMap(
   delinquencyAfterDays: number,
 ) {
   const query = useQuery(billingIndexQuery);
+  const rows = query.data;
   const infoMap = useMemo(() => {
-    const billingByPolicy = new Map<string, NonNullable<typeof query.data>>();
-    for (const record of query.data ?? []) {
+    const map = new Map<string, PolicyStatusInfo>();
+    if (!rows) return map;
+    const billingByPolicy = new Map<string, NonNullable<typeof rows>>();
+    for (const record of rows) {
       const list = billingByPolicy.get(record.numero_apolice);
       if (list) list.push(record);
       else billingByPolicy.set(record.numero_apolice, [record]);
     }
 
-    const map = new Map<string, PolicyStatusInfo>();
     for (const policy of policies ?? []) {
       map.set(
         policy.numero_apolice,
@@ -35,7 +37,7 @@ export function usePolicyStatusMap(
       );
     }
     return map;
-  }, [query.data, policies, delinquencyAfterDays]);
+  }, [rows, policies, delinquencyAfterDays]);
 
   return { infoMap, isLoading: query.isLoading };
 }

@@ -272,7 +272,8 @@ test("analytics preserva os painéis existentes e organiza as quatro áreas do c
   assert.doesNotMatch(operation, /Resolvidas no ciclo|Velocidade de resolução/);
   assert.match(kpis, /businessHoursBetween/);
   assert.match(kpis, /resolvidasDentroSlaPct/);
-  assert.match(kpiServer, /countDelinquentContracts/);
+  assert.match(kpiServer, /policyStatusReader\(endorsements, billing, data.delinquencyDays/);
+  assert.match(kpiServer, /position\.statusOf\(policy.numero_apolice\) === "INADIMPLENTE"/);
   assert.match(migration, /CREATE TABLE public\.audit_correction_responses/);
   assert.match(migration, /ENABLE ROW LEVEL SECURITY/);
   assert.match(migration, /REVOKE ALL.*anon, authenticated/);

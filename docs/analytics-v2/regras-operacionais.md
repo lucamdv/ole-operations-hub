@@ -19,3 +19,6 @@ Estas 13 regras aprovadas complementam as 22 decisões de produto. DP-03 e DP-05
 | RN-13 | Na posição de fechamento, adimplentes elegíveis entram como regulares e atrasadas elegíveis como risco. Inadimplentes, suspensas e canceladas saem. | Separar agenda de emissão e vencimento, pagamento realizado, recuperações e histórico não recuperável. Manter a expectativa inicial congelada. |
 
 Repasses Excelsior tem fontes, critérios, competência, cálculo, interface e comportamento protegidos. A auditoria de possíveis colisões no escopo do Repasse é mantida separadamente.
+### Situação contratual, financeira e documental
+
+O classificador da apólice consolida os endossos e as cobranças em uma posição comum à carteira, ao detalhe, à Operação e ao Analytics. A anulação do tipo C com motivo contratual explícito de resilição pode encerrar a apólice mesmo quando o alvo é uma fatura e outras faturas históricas permanecem quitadas. Substituições e anulações sem motivo contratual têm escopo documental. A reativação exige um evento explícito posterior válido. O card da cobrança preserva o estado financeiro e a situação da emissão individual. Séries históricas de vínculo exigem a posição válida da data de referência.

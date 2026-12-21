@@ -50,6 +50,7 @@ export type PublishedGeographicMetric = "capital" | "policies" | "delinquencyRat
 
 export interface GeographicAnalytics {
   referenceDate: string;
+  delinquencyDays?: number;
   cells: Record<
     string,
     Partial<Record<number, Partial<Record<PublishedGeographicMetric, number>>>>

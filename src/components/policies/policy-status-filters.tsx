@@ -1,6 +1,8 @@
 import { POLICY_STATUSES, policyStatusClass, type PolicyStatus } from "@/lib/policies/status";
 import { cn } from "@/lib/utils";
 
+export type PolicyStatusFilter = PolicyStatus | "ATIVA";
+
 export function PolicyStatusFilters({
   statuses,
   onToggleStatus,
@@ -9,8 +11,8 @@ export function PolicyStatusFilters({
   onSort,
   sortOptions,
 }: {
-  statuses: PolicyStatus[];
-  onToggleStatus: (status: PolicyStatus) => void;
+  statuses: PolicyStatusFilter[];
+  onToggleStatus: (status: PolicyStatusFilter) => void;
   onClearStatuses: () => void;
   sort: string;
   onSort: (value: string) => void;
@@ -21,6 +23,7 @@ export function PolicyStatusFilters({
       <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
+          aria-pressed={statuses.length === 0}
           onClick={onClearStatuses}
           className={cn(
             "inline-flex items-center rounded-md border px-2 py-1 font-mono text-[10.5px] font-semibold transition",
@@ -31,17 +34,18 @@ export function PolicyStatusFilters({
         >
           TODAS
         </button>
-        {POLICY_STATUSES.map((status) => {
+        {(["ATIVA", ...POLICY_STATUSES] as const).map((status) => {
           const active = statuses.includes(status);
           return (
             <button
               key={status}
               type="button"
+              aria-pressed={active}
               onClick={() => onToggleStatus(status)}
               className={cn(
                 "inline-flex items-center rounded-md border px-2 py-1 font-mono text-[10.5px] font-semibold transition",
                 active
-                  ? policyStatusClass(status)
+                  ? policyStatusClass(status === "ATIVA" ? "PAGA" : status)
                   : "border-border bg-surface text-muted-foreground hover:text-foreground",
               )}
             >

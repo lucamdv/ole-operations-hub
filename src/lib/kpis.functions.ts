@@ -2,7 +2,6 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type {
-  BillingSlaLite,
   CorrectionResponseLite,
   DailyKpis,
   FindingLite,
@@ -41,6 +40,7 @@ const RecurrencePeriodSchema = z
 
 const OperationKpisSchema = z.object({
   slaHours: z.number().min(1).max(720).default(24),
+  delinquencyDays: z.number().int().min(1).max(365).default(10),
   recurrence: RecurrencePeriodSchema.optional(),
 });
 
@@ -66,7 +66,6 @@ export const getOperationKpis = createServerFn({ method: "GET" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { buildIgnoreSets, filterFindings } = await import("@/lib/audit/ignore-filter");
     const {
-      countDelinquentContracts,
       deriveDaily,
       deriveFirstResponse,
       deriveMonthlyReincidencia,
@@ -81,6 +80,8 @@ export const getOperationKpis = createServerFn({ method: "GET" })
       ytdCutoff,
     } = await import("@/lib/kpis/derive");
     const { policyFacts, issuanceFacts } = await import("@/lib/kpis/policy-facts");
+    const { readAnalyticsSources } = await import("@/lib/analytics.functions");
+    const { policyStatusReader } = await import("@/lib/analytics/policy-status-reader");
 
     const now = Date.now();
     const nowYear = Number(fortalezaDateKey(now).slice(0, 4));
@@ -167,7 +168,7 @@ export const getOperationKpis = createServerFn({ method: "GET" })
       }
     }
 
-    const [resolutionResult, responseResult, billingResult] = await Promise.all([
+    const [resolutionResult, responseResult, [policies, endorsements, billing]] = await Promise.all([
       supabaseAdmin
         .from("audit_resolutions")
         .select("first_seen_at, resolved_at, reopened_at")
@@ -179,13 +180,10 @@ export const getOperationKpis = createServerFn({ method: "GET" })
         .eq("mode", "production")
         .gte("responded_at", new Date(now - 31 * 86_400_000).toISOString())
         .order("responded_at", { ascending: false }),
-      supabaseAdmin
-        .from("policy_billing")
-        .select("numero_apolice, situacao_emissao, data_vencimento, data_quitacao"),
+      readAnalyticsSources(),
     ]);
     if (resolutionResult.error) throw new Error(resolutionResult.error.message);
     if (responseResult.error) throw new Error(responseResult.error.message);
-    if (billingResult.error) throw new Error(billingResult.error.message);
 
     const daily = deriveDaily(runsAsc, byRun, now);
     const firstResponse = deriveFirstResponse(
@@ -202,16 +200,11 @@ export const getOperationKpis = createServerFn({ method: "GET" })
       now,
       7,
     );
-    const billingRows = (billingResult.data ?? []) as BillingSlaLite[];
     weekly.resolvidas = resolutionSla.total;
     weekly.resolvidasDentroSla = resolutionSla.within;
     weekly.resolvidasDentroSlaPct = resolutionSla.pct;
-    weekly.inadimplentes = countDelinquentContracts(billingRows, now);
-    weekly.inadimplentesSemanaAnterior = countDelinquentContracts(
-      billingRows,
-      now - 7 * 86_400_000,
-    );
-    weekly.inadimplentesDelta = weekly.inadimplentes - weekly.inadimplentesSemanaAnterior;
+    const position = policyStatusReader(endorsements, billing, data.delinquencyDays, fortalezaDateKey(now));
+    weekly.inadimplentes = policies.filter(policy => position.statusOf(policy.numero_apolice) === "INADIMPLENTE").length;
 
     const monthlyReincidencia = deriveMonthlyReincidencia(runsAsc, byRun);
     const recurrence = deriveRecurrenceKpi(
@@ -232,15 +225,7 @@ export const getOperationKpis = createServerFn({ method: "GET" })
     bucket(nowYear);
     bucket(nowYear - 1);
 
-    const { data: policies, error: policyError } = await supabaseAdmin
-      .from("policies")
-      .select("numero_apolice, proposta");
-    if (policyError) throw new Error(policyError.message);
-
-    for (const policy of (policies ?? []) as Array<{
-      numero_apolice: string;
-      proposta: unknown;
-    }>) {
+    for (const policy of policies) {
       const facts = policyFacts(policy.proposta);
       if (!facts.emissao) continue;
       const year = yearOf(facts.emissao);
@@ -254,12 +239,7 @@ export const getOperationKpis = createServerFn({ method: "GET" })
       }
     }
 
-    const { data: emissions, error: emissionsError } = await supabaseAdmin
-      .from("endorsements")
-      .select("numero_endosso, proposta");
-    if (emissionsError) throw new Error(emissionsError.message);
-
-    for (const emission of (emissions ?? []) as Array<{ proposta: unknown }>) {
+    for (const emission of endorsements) {
       const facts = issuanceFacts(emission.proposta);
       const addPremium = (date: string | null, value: number) => {
         if (!date || value <= 0) return;

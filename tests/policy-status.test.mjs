@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 
 import { derivePolicyStatus, policyStatusDescription } from "../src/lib/policies/status.ts";
 
@@ -136,6 +137,64 @@ test("desistência encerra o contrato, exceto quando o próprio documento foi ca
   assert.equal(status([original()], [withdrawal]), "CANCELADA");
   assert.equal(status([original()], [{ ...withdrawal, motivo_endosso: "DESISTENCIA_CONTRATUAL" }]), "CANCELADA");
   assert.equal(status([original()], [withdrawal, cancellation("000002", "000001")]), "ABERTA");
+});
+
+test("C de resilição por anulação encerra a apólice com original e faturas históricas quitadas", async () => {
+  const { policyStatusReader } = await import("../src/lib/analytics/policy-status-reader.ts");
+  const document = (numero_endosso, type, fields) => ({
+    numero_apolice: "123456000000", numero_endosso,
+    proposta: { [`endosso_${type}`]: { [`proposta_endosso_${type}`]: fields } },
+  });
+  const paid = original({ status_pagamento: "Total" });
+  const annulled = billing({ numero_endosso: "000002", situacao_emissao: "Cancelada" });
+  const fatura = { motivo_endosso: "FATURA" };
+  for (const [target, earlier, rows] of [
+    ["000000", [], [paid]],
+    ["000002", [document("000001", "A", fatura), document("000002", "A", fatura)],
+      [paid, billing({ status_pagamento: "Total" }), annulled]],
+  ]) {
+    const resiliation = document(target === "000000" ? "000001" : "000003", "C", {
+      motivo_endosso: "RESILICAO", tipo_cancelamento: "ANULACAO", numero_endosso_cancelado: target,
+    });
+    const reader = policyStatusReader([...earlier, resiliation], rows, 15, "2025-12-21");
+    const info = reader.classificationOf("123456000000");
+    assert.equal(info.contractState, "CANCELADA");
+    assert.equal(reader.statusOf("123456000000"), "CANCELADA");
+    assert.equal(info.lastContractEvent.reason, "RESILICAO");
+    assert.equal(reader.dedupedBilling.filter(row => row.status_pagamento === "Total").length,
+      rows.filter(row => row.status_pagamento === "Total").length);
+  }
+});
+
+test("anulação de fatura, substituição por resilição e reativação explícita são operações distintas", () => {
+  const paid = [original({ status_pagamento: "Total" })];
+  const invoice = issuance("000001");
+  const cancelledInvoice = { ...cancellation("000002", "000001", "RESILICAO"), tipo_cancelamento: "ANULACAO" };
+  assert.equal(status(paid, [invoice, cancelledInvoice]), "CANCELADA");
+  assert.equal(status(paid, [invoice, { ...cancelledInvoice, tipo_cancelamento: "SUBSTITUICAO" }]), "PAGA");
+  assert.equal(status(paid, [invoice, { ...cancelledInvoice, motivo_endosso: "ERRO_DECLARACAO_RISCO" }]), "PAGA");
+  assert.equal(status(paid, [invoice, cancelledInvoice, issuance("000003")]), "CANCELADA");
+  assert.equal(status(paid, [invoice, cancelledInvoice, { ...issuance("000003"), motivo_endosso: "REATIVACAO" }]), "PAGA");
+  assert.equal(status(paid, [invoice, cancelledInvoice, { ...issuance("000003"), motivo_endosso: "REATIVACAO" },
+    cancellation("000004", "000003")]), "CANCELADA");
+  assert.equal(status(paid, [invoice, { ...cancelledInvoice, motivo_endosso: "INADIMPLENCIA" },
+    { ...issuance("000003"), motivo_endosso: "REATIVACAO" }]), "SUSPENSA");
+});
+
+test("listagem e detalhe exibem classificação contratual com a mesma regra usada pelo Analytics e pela Operação", () => {
+  const read = path => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
+  const list = read("routes/_authenticated/apolices.index.tsx");
+  const detail = read("routes/_authenticated/apolices.$id.index.tsx");
+  assert.match(list, /usePolicyStatusMap\(/);
+  assert.match(read("hooks/use-policy-status.ts"), /derivePolicyStatus\(/);
+  assert.match(list, /<PolicyClassificationBadge\b/);
+  assert.match(detail, /<PolicyClassificationBadge\b/);
+  assert.match(detail, /derivePolicyStatus\(cobrancas/);
+  assert.match(detail, /<CobrancaCard record=\{cobrancaVigente\}/);
+  assert.doesNotMatch(detail, /<BillingBadge\b/);
+  assert.match(read("lib/analytics.functions.ts"), /const classification = classificationOf\(policy.numero_apolice\)/);
+  assert.match(read("lib/kpis.functions.ts"), /policyStatusReader\(endorsements, billing, data.delinquencyDays/);
+  assert.match(read("lib/analytics/policy-status-reader.ts"), /derivePolicyStatus\(/);
 });
 
 test("C seguido de A vigente usa a cobrança do documento substituto", () => {

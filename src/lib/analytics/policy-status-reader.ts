@@ -21,12 +21,14 @@ export function policyStatusReader<T extends BillingRecord>(
     signals.push(policyEndorsementSignal(emission));
     signalsByPolicy.set(emission.numero_apolice, signals);
   }
+  const classificationOf = (policy: string) => derivePolicyStatus(
+      billingByPolicy.get(policy) ?? [], signalsByPolicy.get(policy) ?? [],
+      { delinquencyAfterDays, referenceAt: `${referenceDate}T12:00:00Z` },
+    );
   return {
     dedupedBilling,
     billingByPolicy,
-    statusOf: (policy: string) => derivePolicyStatus(
-      billingByPolicy.get(policy) ?? [], signalsByPolicy.get(policy) ?? [],
-      { delinquencyAfterDays, referenceAt: `${referenceDate}T12:00:00Z` },
-    ).status,
+    classificationOf,
+    statusOf: (policy: string) => classificationOf(policy).status,
   };
 }

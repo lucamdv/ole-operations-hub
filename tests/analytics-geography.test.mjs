@@ -32,7 +32,7 @@ function policy(
   return {
     policyNumber: `POLICY-${index}`,
     state,
-    status,
+    daysOverdue: status === "INADIMPLENTE" ? 15 : status ? 0 : undefined,
     proposal: {
       partes: [
         {
@@ -206,6 +206,18 @@ test("população residente oficial é independente da seleção contratual", ()
   assert.equal(br, 214_211_951);
   assert.equal(geographicMunicipalities["5101837"].name, "Boa Esperança do Norte");
   assert.equal(readGeographicMetric(undefined, "23", "population", []), 9_302_211);
+});
+
+test("inadimplência geográfica usa a régua escolhida e protege diferenças entre limiares", () => {
+  const source = [0, 7, 12, 18, 35].flatMap((daysOverdue, group) =>
+    policies(5, group * 10 + 1).map(p => ({...p, daysOverdue})));
+  for (const [days, delinquent] of [[5, 20], [10, 15], [15, 10], [30, 5]]) {
+    const g = deriveGeographicAnalytics(source, position, undefined, days);
+    assert.equal(g.delinquencyDays, days);
+    assert.equal(readGeographicMetric(g, "2304400", "delinquencyRate", active), delinquent / 25);
+  }
+  const sparse = [...source, { ...policy(61), daysOverdue: 14 }];
+  assert.equal(readGeographicMetric(deriveGeographicAnalytics(sparse, position, undefined, 15), "23", "delinquencyRate", active), null);
 });
 
 test("o enquadramento de Teresina inclui malhas públicas de municípios próximos de outra UF", async () => {

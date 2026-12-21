@@ -1,16 +1,14 @@
-import type { PolicyStatus } from "../policies/status.ts";
+import { POLICY_CONTRACT_STATES, policyContractState, type PolicyContractState } from "../policies/status.ts";
 import type { PortfolioStatusSummary } from "./dashboard-core.ts";
 import { ANALYTICS_MODULES, type ContractScopedModule } from "./module-config.ts";
 
 export type { ContractScopedModule } from "./module-config.ts";
 
-export const CONTRACT_STATES = ["ATIVA", "SUSPENSA", "CANCELADA"] as const;
+export const CONTRACT_STATES = POLICY_CONTRACT_STATES;
 
-export type PortfolioState = (typeof CONTRACT_STATES)[number];
+export type PortfolioState = PolicyContractState;
 
-export function contractStateOf(status: PolicyStatus): PortfolioState {
-  return status === "SUSPENSA" || status === "CANCELADA" ? status : "ATIVA";
-}
+export const contractStateOf = policyContractState;
 
 /** Only an absent selection receives the default. An explicit empty scope stays empty. */
 export function resolveContractStates(

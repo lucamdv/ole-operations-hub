@@ -40,7 +40,8 @@ import {
 } from "@/lib/analytics/dashboard-core";
 import type { BillingRecord } from "@/lib/billing/status";
 import { translateProposta } from "@/lib/excelsior/translate";
-import { DEFAULT_KPI_TARGETS, fortalezaDateKey } from "@/lib/kpis/derive";
+import { fortalezaDateKey } from "@/lib/kpis/derive";
+import type { PolicyStatusInfo } from "@/lib/policies/status";
 import { policyDocumentSequence, type PolicyStatus } from "@/lib/policies/status";
 import { policyStatusReader } from "@/lib/analytics/policy-status-reader";
 
@@ -197,7 +198,7 @@ export const getAnalyticsCollectionPosition = createServerFn({ method: "GET" })
     return result.financialEvidence?.collection ?? null;
   });
 
-const readAnalyticsSources = createServerOnlyFn(async () => {
+export const readAnalyticsSources = createServerOnlyFn(async () => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     return Promise.all([
       readAllPages<PolicyRow>((from, to) =>
@@ -446,16 +447,18 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
       bucket.total++;
       recordedMonths.set(month, bucket);
     }
-    const { dedupedBilling, billingByPolicy, statusOf } = policyStatusReader(
+    const { dedupedBilling, billingByPolicy, classificationOf } = policyStatusReader(
       emissions, billing, data.delinquencyDays, referenceDate,
     );
 
     const policyStatuses = new Map<string, PolicyStatus>();
+    const policyClassifications = new Map<string, PolicyStatusInfo>();
     const portfolioInput: PortfolioPolicyInput[] = policies.map((policy) => {
       const translated = translateProposta(policy.proposta);
       const insured = translated.partes.find((party) => normalizedText(party.papel) === "SEGURADO");
-      const status = statusOf(policy.numero_apolice);
-      policyStatuses.set(policy.numero_apolice, status);
+      const classification = classificationOf(policy.numero_apolice);
+      policyClassifications.set(policy.numero_apolice, classification);
+      policyStatuses.set(policy.numero_apolice, classification.status);
       const issuanceMonth =
         pickMonth(
           translated.datas.dataEmissao ??
@@ -468,7 +471,7 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
 
       return {
         numeroApolice: policy.numero_apolice,
-        state: contractStateOf(status),
+        state: classification.contractState,
         birthDate: insured?.dataNascimentoFundacao ?? null,
         issuanceMonth,
         coverages: translated.itens.flatMap((item) =>
@@ -494,6 +497,7 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
       dedupedBilling,
       data.delinquencyDays,
       referenceDate,
+      policyStatuses,
     );
 
     const approvedPredecessors = operationalContext.scope === "production"
@@ -600,16 +604,17 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
       })), referenceDate),
       geography: deriveGeographicAnalytics(
         policies.map((policy) => {
-          const status = policyStatuses.get(policy.numero_apolice)!;
+          const classification = policyClassifications.get(policy.numero_apolice)!;
           return {
             policyNumber: policy.numero_apolice,
-            state: contractStateOf(status),
-            status: data.delinquencyDays === DEFAULT_KPI_TARGETS.inadimplenciaDias ? status : undefined,
+            state: classification.contractState,
+            daysOverdue: classification.daysOverdue,
             proposal: recordFrom(policy.proposta),
           };
         }),
         referenceDate,
         verifiedInsured,
+        data.delinquencyDays,
       ),
       policyAges: portfolio.policyAges,
       beneficiaryRelationsByState: deriveBeneficiaryRelationsByState(beneficiaryPolicies),

@@ -63,7 +63,7 @@ function OperacaoPage() {
   const policiesQ = usePolicies();
   const syncQ = useLatestPolicySync();
   const { targets } = useKpiTargets();
-  const operationKpisQ = useOperationKpis(targets.resolucaoSlaHoras);
+  const operationKpisQ = useOperationKpis(targets.resolucaoSlaHoras, undefined, targets.inadimplenciaDias);
 
   const latest = latestQ.data ?? null;
   const history = historyQ.data ?? [];
@@ -405,8 +405,8 @@ function OperacaoPage() {
             <TrendStat
               label="Contratos inadimplentes"
               value={formatInt(weekly.inadimplentes)}
-              hint={`${formatInt(weekly.inadimplentesSemanaAnterior)} há 7 dias · ${weekly.inadimplentesDelta > 0 ? "+" : ""}${formatInt(weekly.inadimplentesDelta)}`}
-              tone={weekly.inadimplentesDelta > 0 ? "destructive" : "success"}
+              hint={`Apólices ativas · régua de ${targets.inadimplenciaDias} dias`}
+              tone={weekly.inadimplentes > 0 ? "destructive" : "success"}
             />
           </div>
         </section>

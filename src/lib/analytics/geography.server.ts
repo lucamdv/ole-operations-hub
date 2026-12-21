@@ -1,5 +1,4 @@
 import { unwrapProposta } from "../excelsior/translate.ts";
-import type { PolicyStatus } from "../policies/status.ts";
 import { CONTRACT_STATES, type PortfolioState } from "./contract-scope.ts";
 import {
   geographicMunicipalities,
@@ -17,7 +16,7 @@ const metrics = ["policies", "capital", "delinquencyRate"] as const;
 interface PolicySource {
   policyNumber: string;
   state: PortfolioState;
-  status?: PolicyStatus;
+  daysOverdue?: number;
   proposal: unknown;
 }
 
@@ -130,11 +129,34 @@ function enoughPeople(rows: readonly Contribution[]) {
   return false;
 }
 
-function isPublishable(rows: readonly Contribution[], metric: PublishedGeographicMetric): boolean {
+/** Stable age bands also protect queries made with different thresholds. */
+function safeDelinquencyCut(rows: readonly Contribution[], threshold: number): boolean {
+  const ages = new Map<number, Contribution[]>();
+  for (const row of rows) {
+    const group = ages.get(row.value) ?? [];
+    group.push(row);
+    ages.set(row.value, group);
+  }
+  const bands: Contribution[][] = [];
+  let group: Contribution[] = [];
+  for (const [, bucket] of [...ages].sort(([a], [b]) => a - b)) {
+    group.push(...bucket);
+    if (enoughPeople(group)) {
+      bands.push(group);
+      group = [];
+    }
+  }
+  if (group.length) bands.at(-1)?.push(...group);
+  return bands.length > 1 && bands.every(band =>
+    band[0]!.value >= threshold || band.at(-1)!.value < threshold);
+}
+
+function isPublishable(rows: readonly Contribution[], metric: PublishedGeographicMetric, threshold = 10): boolean {
   if (metric === "delinquencyRate") {
     return (
-      enoughPeople(rows.filter(({ value }) => value === 1)) &&
-      enoughPeople(rows.filter(({ value }) => value === 0))
+      enoughPeople(rows.filter(({ value }) => value >= threshold)) &&
+      enoughPeople(rows.filter(({ value }) => value < threshold)) &&
+      safeDelinquencyCut(rows, threshold)
     );
   }
   return enoughPeople(rows) && Number.isSafeInteger(sum(rows));
@@ -148,22 +170,24 @@ function protectComplement(
   rows: readonly Contribution[],
   codeFor: (row: Contribution) => string | undefined | null,
   metric: PublishedGeographicMetric,
+  threshold?: number,
 ) {
   const { groups, residual } = byLocation(rows, codeFor);
   const releasable = new Set<string>();
   for (const [code, group] of groups) {
-    if (isPublishable(group, metric)) {
+    if (isPublishable(group, metric, threshold)) {
       releasable.add(code);
     } else {
       for (const row of group) residual.push(row);
     }
   }
   // Preserve a sufficiently large residual even if the exact parent total is known.
-  if (residual.length && !isPublishable(residual, metric) && releasable.size) {
+  while (residual.length && !isPublishable(residual, metric, threshold) && releasable.size) {
     const [additional] = [...releasable].sort(
       (a, b) => groups.get(a)!.length - groups.get(b)!.length || a.localeCompare(b),
     );
     releasable.delete(additional!);
+    residual.push(...groups.get(additional!)!);
   }
   return { groups, releasable };
 }
@@ -232,6 +256,7 @@ export function deriveGeographicAnalytics(
   policies: readonly PolicySource[],
   referenceDate: string,
   verifiedInsured?: ReadonlyMap<string, string>,
+  delinquencyDays = 10,
 ): GeographicAnalytics {
   const contributions = new Map(
     CONTRACT_STATES.map((state) => [
@@ -261,17 +286,11 @@ export function deriveGeographicAnalytics(
     rows.policies.push({ territory, subject, value: 1 });
     const capital = capitalCents(proposta);
     if (capital !== null) rows.capital.push({ territory, subject, value: capital });
-    if (
-      policy.state === "ATIVA" &&
-      (policy.status === "PAGA" ||
-        policy.status === "ABERTA" ||
-        policy.status === "ATRASADA" ||
-        policy.status === "INADIMPLENTE")
-    ) {
+    if (policy.state === "ATIVA" && policy.daysOverdue != null && Number.isSafeInteger(policy.daysOverdue)) {
       rows.delinquencyRate.push({
         territory,
         subject,
-        value: Number(policy.status === "INADIMPLENTE"),
+        value: policy.daysOverdue,
       });
     }
   }
@@ -285,17 +304,19 @@ export function deriveGeographicAnalytics(
     >();
     for (const [index, state] of CONTRACT_STATES.entries()) {
       const rows = contributions.get(state)![metric];
-      const states = protectComplement(rows, (row) => row.territory?.stateCode, metric);
+      const states = protectComplement(rows, (row) => row.territory?.stateCode, metric, delinquencyDays);
       const note = (code: string, group: readonly Contribution[], released: boolean) => {
         const byStatus = regions.get(code) ?? new Map();
-        byStatus.set(1 << index, { sum: sum(group), count: group.length, released });
+        const total = metric === "delinquencyRate"
+          ? group.filter(({ value }) => value >= delinquencyDays).length : sum(group);
+        byStatus.set(1 << index, { sum: total, count: group.length, released });
         regions.set(code, byStatus);
       };
 
       for (const [stateCode, group] of states.groups) {
         const stateReleased = states.releasable.has(stateCode);
         note(stateCode, group, stateReleased);
-        const cities = protectComplement(group, (row) => row.territory?.municipalityCode, metric);
+        const cities = protectComplement(group, (row) => row.territory?.municipalityCode, metric, delinquencyDays);
         for (const [code, cityRows] of cities.groups) {
           note(code, cityRows, stateReleased && cities.releasable.has(code));
         }
@@ -319,5 +340,5 @@ export function deriveGeographicAnalytics(
   }
 
   publishInsuredTerritories(cells, people);
-  return { referenceDate, cells };
+  return { referenceDate, cells, delinquencyDays };
 }

@@ -61,7 +61,7 @@ function BeneficiaryRanking({
                 className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1"
               >
                 <span className="text-xs leading-5">{label}</span>
-                <span className="whitespace-nowrap text-right text-xs tabular-nums">
+                <span className="relative whitespace-nowrap text-right text-xs tabular-nums">
                   <span className="font-semibold">{formatInt(count)}</span>
                   <span className="sr-only"> {unit.toLocaleLowerCase("pt-BR")}, </span>
                   <span className="inline-block min-w-[4rem] pl-2 text-muted-foreground">{percent.format(share)}</span>

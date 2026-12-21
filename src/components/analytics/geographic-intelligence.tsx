@@ -790,7 +790,8 @@ export function GeographicIntelligence({
             Como é calculado
           </summary>
           <div className="geo-method-notes">
-            <p>{GEOGRAPHIC_METRICS[metric].description}</p>
+            <p>{GEOGRAPHIC_METRICS[metric].description}{metric === "delinquencyRate" && aggregates?.delinquencyDays
+              ? ` Régua de ${aggregates.delinquencyDays} dias.` : ""}</p>
             {metric !== "population" && (
               <p>
                 Valores da posição atual exigem território reconhecido e uma base suficiente para

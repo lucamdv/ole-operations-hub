@@ -600,6 +600,8 @@ export function policyEndorsementSignal(row: {
   };
   return {
     tipo_endosso: tipoEndosso,
+    codigo_motivo_endosso: motivo?.codigo ?? asStr(envelope?.motivo_endosso),
+    tipo_cancelamento: motivo?.tipoCancelamento ?? asStr(envelope?.tipo_cancelamento),
     motivo_endosso: [
       motivo?.codigo, motivo?.descricao, motivo?.tipoCancelamento,
       cancelamento?.motivo, cancelamento?.descricaoMotivo,

@@ -15,12 +15,11 @@ import { fmtNum } from "@/components/apolice/cards";
 import { usePolicyStatusMap } from "@/hooks/use-policy-status";
 import { useKpiTargets } from "@/hooks/use-kpi-targets";
 import {
-  policyStatusClass,
-  policyStatusDescription,
   type PolicyStatus,
   type PolicyStatusInfo,
 } from "@/lib/policies/status";
-import { PolicyStatusFilters } from "@/components/policies/policy-status-filters";
+import { PolicyStatusFilters, type PolicyStatusFilter } from "@/components/policies/policy-status-filters";
+import { PolicyClassificationBadge } from "@/components/policies/policy-classification-badge";
 
 import { cn } from "@/lib/utils";
 import { VirtualList } from "@/components/ui/virtual-list";
@@ -85,7 +84,7 @@ const STATUS_ORDER: Record<PolicyStatus, number> = {
 
 function ApolicesPage() {
   const [q, setQ] = useState("");
-  const [statuses, setStatuses] = useState<PolicyStatus[]>([]);
+  const [statuses, setStatuses] = useState<PolicyStatusFilter[]>([]);
   const [sort, setSort] = useState("atualizado");
   const { data: policies, isLoading } = usePolicies();
   const { data: lastSync } = useLatestPolicySync();
@@ -116,7 +115,7 @@ function ApolicesPage() {
       )
         return false;
       const info = policyStatuses.get(p.numero_apolice);
-      if (statuses.length > 0 && (!info || !statuses.includes(info.status))) return false;
+      if (statuses.length > 0 && (!info || !statuses.some(status => status === info.status || status === info.contractState))) return false;
       return true;
     });
 
@@ -334,21 +333,12 @@ const PolicyRow = memo(function PolicyRow({
 
         {/* Apólice */}
         <div className="py-3 md:py-3.5 pl-4 md:pl-5 pr-3 min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <div className="font-mono text-[12.5px] font-semibold tracking-tight text-foreground group-hover:text-primary transition-colors truncate">
               {p.numero_apolice}
             </div>
             {policyStatus && (
-              <span
-                title={policyStatusDescription(policyStatus, delinquencyAfterDays)}
-                className={cn(
-                  "inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold whitespace-nowrap",
-                  policyStatusClass(policyStatus.status),
-                )}
-              >
-                <span className="mr-1 h-1.5 w-1.5 rounded-full bg-current opacity-80" />
-                {policyStatus.status}
-              </span>
+              <PolicyClassificationBadge info={policyStatus} delinquencyDays={delinquencyAfterDays} />
             )}
           </div>
           {p.segurado_nome && (

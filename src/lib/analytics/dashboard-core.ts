@@ -145,6 +145,7 @@ export function deriveFinancialHealth(
   rows: BillingHealthRow[],
   thresholdDays: number,
   referenceDate: string,
+  classifications?: ReadonlyMap<string, string>,
 ): FinancialHealth {
   const safeThreshold = Math.max(1, Math.round(thresholdDays) || 10);
   const activePolicies = new Set(
@@ -190,8 +191,10 @@ export function deriveFinancialHealth(
   }
 
   const activeContracts = activePolicies.size;
-  const lateContracts = latePolicies.size;
-  const delinquentContracts = delinquentPolicies.size;
+  const lateContracts = classifications
+    ? [...activePolicies].filter(policy => classifications.get(policy) === "ATRASADA").length : latePolicies.size;
+  const delinquentContracts = classifications
+    ? [...activePolicies].filter(policy => classifications.get(policy) === "INADIMPLENTE").length : delinquentPolicies.size;
   return {
     activeContracts,
     compliantContracts: Math.max(0, activeContracts - lateContracts - delinquentContracts),
