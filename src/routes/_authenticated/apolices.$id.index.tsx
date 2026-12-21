@@ -10,10 +10,12 @@ import {
 } from "lucide-react";
 import { usePolicy } from "@/hooks/use-policies";
 import { usePolicyBilling } from "@/hooks/use-billing";
+import { useKpiTargets } from "@/hooks/use-kpi-targets";
+import { PolicyClassificationBadge } from "@/components/policies/policy-classification-badge";
+import { derivePolicyStatus } from "@/lib/policies/status";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { JsonDocumentPanel } from "@/components/json-explorer";
 import {
-  BillingBadge,
   CobrancaCard,
   CobrancasList,
   CotacaoCard,
@@ -33,6 +35,7 @@ import {
 import {
   normalizeEndossoNum,
   parseDocumento,
+  policyEndorsementSignal,
   translateProposta,
   unwrapProposta,
 } from "@/lib/excelsior/translate";
@@ -50,7 +53,8 @@ export const Route = createFileRoute("/_authenticated/apolices/$id/")({
 function ApoliceDetail() {
   const { id } = Route.useParams();
   const { data: policy, isLoading } = usePolicy(id);
-  const { rows: cobrancas, vigente: cobrancaVigente } = usePolicyBilling(id);
+  const { rows: cobrancas, vigente: cobrancaVigente, isSuccess: billingReady } = usePolicyBilling(id);
+  const { targets } = useKpiTargets();
 
   if (isLoading) {
     return <div className="page-subtitle">Carregando apólice…</div>;
@@ -83,6 +87,9 @@ function ApoliceDetail() {
     t.dadosGerais.idProdutoOrigem ?? t.dadosGerais.idProduto ?? t.dadosGerais.tipoApolice;
   const updatedAt = policy.last_sync_at ?? policy.updated_at;
   const totalCoberturas = t.itens.reduce((total, item) => total + item.coberturas.length, 0);
+  const classification = billingReady ? derivePolicyStatus(cobrancas,
+    policy.endorsements.map((endorsement) => policyEndorsementSignal({ ...endorsement, numero_apolice: id })),
+    { delinquencyAfterDays: targets.inadimplenciaDias }) : null;
 
   return (
     <div className="space-y-9 pb-10">
@@ -98,14 +105,7 @@ function ApoliceDetail() {
         premioValor={policy.premio_liquido}
         premioMoeda={policy.premio_moeda}
         seguradoNome={seguradoNome}
-        badge={
-          cobrancaVigente ? (
-            <BillingBadge
-              statusPagamento={cobrancaVigente.status_pagamento}
-              situacaoEmissao={cobrancaVigente.situacao_emissao}
-            />
-          ) : null
-        }
+        badge={classification && <PolicyClassificationBadge info={classification} delinquencyDays={targets.inadimplenciaDias} />}
         extra={
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <DocumentoFact

@@ -1,0 +1,38 @@
+.analytics-audit-panel {
+  container: analytics-audit / inline-size;
+}
+
+.analytics-audit-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem 1rem;
+  padding: .75rem;
+  border-block: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-2) 65%, transparent);
+}
+
+.analytics-recurrence-breakdown {
+  display: grid;
+  gap: .85rem;
+}
+
+.analytics-observed-period {
+  margin-block: .5rem .25rem;
+  color: var(--muted-foreground);
+  font-size: .75rem;
+  line-height: 1.45;
+}
+
+.analytics-operational-plot {
+  height: clamp(11.5rem, 23vw, 15.25rem);
+  min-width: 0;
+}
+
+.analytics-operational-plot[data-compact] {
+  height: clamp(7.75rem, 13vw, 9.5rem);
+}
+
+@container analytics-audit (min-width: 33rem) {
+  .analytics-audit-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .analytics-recurrence-breakdown { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+}

@@ -5,9 +5,19 @@ import tailwindcss from "@tailwindcss/vite";
 import tsConfigPaths from "vite-tsconfig-paths";
 import { nitro } from "nitro/vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { assertProductionReplacementManifest } from "./src/lib/analytics/production-replacement-manifest.server";
 
 export default defineConfig({
   plugins: [
+    {
+      name: "analytics-production-replacements",
+      apply: "build",
+      configResolved() {
+        if (process.env.VERCEL_ENV !== "production" && process.env.VERCEL_TARGET_ENV !== "production") return;
+        const links = assertProductionReplacementManifest(process.env);
+        console.info("[analytics] Manifesto validado para Production", { linkCount: links.size });
+      },
+    },
     tsConfigPaths(),
     tanstackStart(),
     nitro({
