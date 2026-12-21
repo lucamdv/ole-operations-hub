@@ -96,6 +96,36 @@ test("apólices elegíveis são filtradas antes de deduplicar o perfil", async (
   assert.equal(deriveScopedInsuredProfile(policies, "2026-11-28", { ...selection, states: [] }).insuredCount, 0);
 });
 
+test("coortes contam segurados com pagamento observado uma vez por competência, respeitando a data de aquisição", async () => {
+  const { summarizeInsuredPayments } = await import("../src/lib/analytics/insured-metrics.server.ts");
+  const { buildCohortMatrix } = await import("../src/lib/analytics/cohort-matrix.ts");
+  const { acquisitions } = summarizeInsuredPayments({
+    obligations: [
+      payment("alpha", "2026-01-01", 500), payment("alpha", "2026-02-01", 800),
+      payment("alpha-again", "2026-02-02", 900), payment("beta", "2026-01-15", 500),
+      payment("beta", "2026-03-01", 500), payment("gamma", "2026-01-15", 500),
+      payment("gamma", null, 500),
+    ], issues: [],
+  }, new Map([["alpha", "p1"], ["alpha-again", "p1"], ["beta", "p2"], ["gamma", "p3"]]), "2026-03-15");
+  const options = { days: acquisitions.days, activity: acquisitions.activity, referenceMonth: "2026-03", periods: 4 };
+  const [full] = buildCohortMatrix(options);
+  assert.equal(full.insuredCount, 2);
+  assert.deepEqual(full.cells, [
+    { status: "entry", insuredCount: 2, percent: 100 },
+    { status: "observed", insuredCount: 1, percent: 50 },
+    { status: "observed", insuredCount: 1, percent: 50 },
+    { status: "future" },
+  ]);
+  const [filtered] = buildCohortMatrix({ ...options, from: "2026-01-10" });
+  assert.deepEqual(filtered.cells, [
+    { status: "entry", insuredCount: 1, percent: 100 },
+    { status: "observed", insuredCount: 0, percent: 0 },
+    { status: "observed", insuredCount: 1, percent: 100 },
+    { status: "future" },
+  ]);
+  assert.doesNotMatch(JSON.stringify(acquisitions), /alpha|beta|gamma|"p[123]"/);
+});
+
 test("catálogo ativo mantém 20 módulos e a configuração anterior de saúde disponível", async () => {
   const { ANALYTICS_CHART_IDS, ANALYTICS_MODULES } = await import("../src/lib/analytics/module-config.ts");
   const titlesByArea = Object.fromEntries(["financial", "portfolio", "operational"].map(area => [

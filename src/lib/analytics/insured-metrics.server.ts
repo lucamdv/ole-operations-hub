@@ -16,6 +16,7 @@ export function summarizeInsuredPayments(
   };
   const ltv = deriveRealizedLtv(eligible, insuredByPolicy);
   const dates = new Map<string, string>();
+  const paymentMonths = new Map<string, Set<string>>();
   const undated = new Set<string>();
   const byMonth = new Map<string, { usdCents: number; paymentCount: number }>();
   for (const { policyId, payment } of eligible.obligations) {
@@ -26,6 +27,9 @@ export function summarizeInsuredPayments(
       continue;
     }
     const month = payment.date.slice(0, 7);
+    const observed = paymentMonths.get(insured) ?? new Set<string>();
+    observed.add(month);
+    paymentMonths.set(insured, observed);
     const monthly = byMonth.get(month) ?? { usdCents: 0, paymentCount: 0 };
     monthly.usdCents += payment.usdCents;
     monthly.paymentCount++;
@@ -34,9 +38,15 @@ export function summarizeInsuredPayments(
     if (!previous || payment.date < previous) dates.set(insured, payment.date);
   }
   const byDay = new Map<string, number>();
+  const activityByDay = new Map<string, Map<string, number>>();
   for (const [insured, date] of dates) {
     if (undated.has(insured)) continue;
     byDay.set(date, (byDay.get(date) ?? 0) + 1);
+    const activity = activityByDay.get(date) ?? new Map<string, number>();
+    for (const month of paymentMonths.get(insured) ?? []) {
+      activity.set(month, (activity.get(month) ?? 0) + 1);
+    }
+    activityByDay.set(date, activity);
   }
   const bands = [...LTV_BAND_LIMITS, null].map((upperCents, index) => ({
     lowerCents: LTV_BAND_LIMITS[index - 1] ?? 0,
@@ -68,6 +78,8 @@ export function summarizeInsuredPayments(
     },
     acquisitions: {
       days: [...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([date, insuredCount]) => ({ date, insuredCount })),
+      activity: [...activityByDay].sort(([a], [b]) => a.localeCompare(b)).flatMap(([date, months]) =>
+        [...months].sort(([a], [b]) => a.localeCompare(b)).map(([month, insuredCount]) => ({ date, month, insuredCount }))),
       undatedInsuredCount: undated.size,
     },
   };

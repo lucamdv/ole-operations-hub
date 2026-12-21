@@ -525,13 +525,14 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
       const cpf = readInsuredCpf(policy.proposta);
       if (cpf) insuredByPolicy.set(policy.numero_apolice, cpf);
     }
+    const verifiedInsured = approvedHistoricalInsured(insuredByPolicy, emissions);
     const financialEvidence = buildFinancialReadModel(policies, emissions, dedupedBilling, {
       asOf: referenceDate,
       thresholdDays: financialHealth.thresholdDays,
       policyStatuses,
       approvedPredecessors,
       collectionBounds,
-      insuredByPolicy: approvedHistoricalInsured(insuredByPolicy, emissions),
+      insuredByPolicy: verifiedInsured,
     });
     const [{ derivePortfolioProfile }, { deriveGeographicAnalytics }, receiptStore] = await Promise.all([
       import("@/lib/analytics/portfolio-profile"),
@@ -608,6 +609,7 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
           };
         }),
         referenceDate,
+        verifiedInsured,
       ),
       policyAges: portfolio.policyAges,
       beneficiaryRelationsByState: deriveBeneficiaryRelationsByState(beneficiaryPolicies),

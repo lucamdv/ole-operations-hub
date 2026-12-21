@@ -166,14 +166,15 @@ export function InsuredCohortsContent({
   acquisitions, from, to, referenceDate,
 }: Pick<Payments, "acquisitions"> & { from: string | null; to: string | null; referenceDate: string }) {
   const offsets = Array.from({ length: 12 }, (_, i) => `M${i}`);
-  const rows = buildCohortMatrix({ days: acquisitions.days, referenceMonth: referenceDate.slice(0, 7), from, to, periods: offsets.length });
+  const rows = buildCohortMatrix({ days: acquisitions.days, activity: acquisitions.activity,
+    referenceMonth: referenceDate.slice(0, 7), from, to, periods: offsets.length });
   const percent = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
   return (
     <div className="space-y-3">
       {rows.length ? (
-        <div role="region" aria-label="Matriz de aquisição e permanência" tabIndex={0} className="relative max-h-72 min-w-0 max-w-full overflow-auto overscroll-x-contain rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <div role="region" aria-label="Matriz de aquisição e pagamentos observados" tabIndex={0} className="relative min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <table className="w-full border-separate border-spacing-0 whitespace-nowrap text-xs tabular-nums">
-            <thead className="sticky top-0 z-10 bg-muted">
+            <thead className="bg-muted">
               <tr>
                 <th scope="col" className="sticky left-0 bg-muted px-2 py-2 text-left">Coorte</th>
                 <th scope="col" className="px-2 py-2 text-right">Aquisições</th>
@@ -190,6 +191,10 @@ export function InsuredCohortsContent({
                       aria-label={cell.status === "future" ? "Futuro" : cell.status === "unknown" ? "Sem evidência" : undefined}>
                       {cell.status === "future" ? null : cell.status === "verified" ? (
                         <span title={`${cell.recovered} recuperados na coorte original`}>{formatInt(cell.retained)} · {percent.format(cell.percent)}%</span>
+                      ) : cell.status === "entry" || cell.status === "observed" ? (
+                        <span className={cell.insuredCount ? "inline-block rounded bg-primary/10 px-1.5 py-0.5 font-medium text-foreground" : undefined}>
+                          {formatInt(cell.insuredCount)} · {percent.format(cell.percent)}%
+                        </span>
                       ) : <span aria-hidden="true">–</span>}
                     </td>
                   ))}
@@ -199,17 +204,18 @@ export function InsuredCohortsContent({
           </table>
         </div>
       ) : <p className={hint}>Nenhum primeiro pagamento conciliado no período.</p>}
-      <p className={hint}>Traços representam meses sem informação de permanência. Células em branco representam meses futuros.</p>
+      <p className={hint}>M0 mostra a aquisição. M1 a M11 mostram segurados com quitação observada em cada mês. O mês atual está em andamento.</p>
       <details className={hint}>
         <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:ring-2 focus-visible:ring-ring">Como é calculado</summary>
-        <p>M0 é o mês de entrada, identificado pelo primeiro pagamento observado. A recuperação mantém o mês de entrada original.</p>
+        <p>Cada segurado conta uma vez por mês, mesmo com várias apólices. O zero indica ausência de quitação observada. As células futuras ficam em branco. A permanência contratual e a recuperação aguardam histórico efetivo do vínculo.</p>
       </details>
       {acquisitions.undatedInsuredCount > 0 && <p className={hint}>A série exclui {count(acquisitions.undatedInsuredCount, "segurado", "segurados")} com pagamento sem data atribuível.</p>}
       <AnalyticsDataTable table={{
-        title: "Aquisição e permanência por coorte", scope: [from ?? "Início da série", to ?? "Fim da série", "Primeiro pagamento observado"],
-        columns: ["Mês", "Aquisições", ...offsets.flatMap(label => [`${label} ativos`, `${label} %`, `${label} recuperados`])],
+        title: "Aquisição e pagamentos observados por coorte", scope: [from ?? "Início da série", to ?? "Fim da série", `Quitações conciliadas até ${referenceDate}`],
+        columns: ["Mês", "Aquisições", ...offsets.flatMap(label => [`${label} segurados com quitação`, `${label} %`])],
         rows: rows.map(({ month, insuredCount, cells }) => [asMonth(month), insuredCount, ...cells.flatMap((cell): (string | number | null)[] =>
-          cell.status === "verified" ? [cell.retained, cell.percent, cell.recovered] : cell.status === "unknown" ? ["Sem evidência", null, null] : [null, null, null],
+          cell.status === "entry" || cell.status === "observed" ? [cell.insuredCount, cell.percent]
+            : cell.status === "unknown" ? ["Sem evidência", null] : [null, null],
         )]),
       }} />
     </div>

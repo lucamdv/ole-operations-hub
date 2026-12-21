@@ -145,15 +145,16 @@ function documentChain(endorsements: PolicyEndorsementSignal[], rows: BillingRec
   }
 
   const hasSurvivor = [...documents].some(([seq, doc]) => doc.type !== "C" && !cancelled.has(seq));
-  // A missing sequence, unknown billing document, or active issuance in the
-  // billing source cannot prove the entire chain is closed.
+  // Require a complete chain and corroboration for open billing. Settlements
+  // can survive as financial history after all of their documents are closed.
   const closed =
     !hasSurvivor &&
     cancelled.has(ORIGINAL) &&
     documents.size === lastSequence + 1 &&
     rows.every((row) => {
       const seq = policyDocumentSequence(row.numero_endosso, row.numero_apolice);
-      return seq !== null && documents.has(seq) && isCancelledBilling(row);
+      return seq !== null && documents.has(seq) &&
+        (isCancelledBilling(row) || (cancelled.has(seq) && isPaidBilling(row)));
     });
   return { cancelled, hasSurvivor, closed };
 }
@@ -178,13 +179,19 @@ export function derivePolicyStatus(
     Math.floor(options.delinquencyAfterDays ?? DEFAULT_POLICY_STATUS_RULES.delinquencyAfterDays),
   );
   const today = referenceDate(options.referenceAt ?? Date.now());
-  const rescinded = hasEndorsementReason(endorsements, "A", "RESILI");
+  const chain = documentChain(endorsements, rows);
+  const rescinded = endorsements.some((endorsement) => {
+    const sequence = policyDocumentSequence(endorsement.sequencial);
+    return normalized(endorsement.tipo_endosso) === "A" &&
+      /\b(?:RESILICAO|RESCISAO|DESISTENCIA)\b/.test(normalized(endorsement.motivo_endosso).replaceAll("_", " ")) &&
+      (!sequence || !chain?.cancelled.has(sequence));
+  });
   const suspended = !rescinded && hasEndorsementReason(endorsements, "C", "INADIMPL");
-  const chain = rescinded || suspended ? null : documentChain(endorsements, rows);
+  const closed = !suspended && chain?.closed;
   const activeRows = rows.filter((row) => {
     if (isCancelledBilling(row)) return false;
     const sequence = policyDocumentSequence(row.numero_endosso, row.numero_apolice);
-    return !(chain?.hasSurvivor && sequence && chain.cancelled.has(sequence));
+    return !((closed || chain?.hasSurvivor) && sequence && chain?.cancelled.has(sequence));
   });
   const unpaidRows = activeRows.filter((row) => !isPaidBilling(row));
   const unpaidDueDates = unpaidRows
@@ -193,14 +200,14 @@ export function derivePolicyStatus(
     .sort();
   const dataVencimento = unpaidDueDates[0] ?? null;
 
-  if (rescinded || chain?.closed) {
+  if (rescinded || closed) {
     return {
       status: "CANCELADA",
       dataVencimento,
       oldestOverdueDate: null,
       daysOverdue: 0,
       unpaidRecords: unpaidRows.length,
-      ...(chain?.closed ? { cancelamentoDocumental: true } : {}),
+      ...(closed ? { cancelamentoDocumental: true } : {}),
     };
   }
 
@@ -266,7 +273,7 @@ export function policyStatusDescription(
     case "CANCELADA":
       return info.cancelamentoDocumental
         ? "Emissão cancelada por endosso C, sem documento vigente na cadeia documental"
-        : "Endosso A com motivo de resilição";
+        : "Endosso A com encerramento contratual";
     case "SUSPENSA":
       return "Endosso C com motivo de inadimplência";
     case "INADIMPLENTE":

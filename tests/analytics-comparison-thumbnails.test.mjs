@@ -96,7 +96,7 @@ test("a miniatura do Repasse usa a pilha e a linha a partir da série carregada"
 
 test("a miniatura usa apenas o capital ativo publicado e mantém os estados sem informação neutros", () => {
   const html = render("geography", {
-    geography: { cells: { 23: { 1: { capital: 100 } }, 35: { 4: { capital: 1_000 } } } },
+    geography: { cells: { 23: { 1: { insured: 10 } }, 35: { 4: { insured: 20 } } } },
   });
   assert.match(html, /data-geo-code="23"[^>]*fill="var\(--geo-fill-5\)"/);
   assert.match(html, /data-geo-code="35"[^>]*fill="var\(--geo-fill-0\)"/);

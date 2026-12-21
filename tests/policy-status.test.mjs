@@ -125,6 +125,19 @@ test("C documental inequívoco cancela a emissão mesmo sem cobrança", () => {
   assert.equal(status([], [cancellation("000001", "000000")]), "CANCELADA");
 });
 
+test("quitação anterior não mantém vigente uma cadeia documental encerrada", () => {
+  const settled = original({ status_pagamento: "Total", situacao_emissao: "Ativa" });
+  assert.equal(status([settled], [cancellation("000001", "000000")]), "CANCELADA");
+  assert.equal(status([settled], [cancellation("000001", "000000"), issuance("000002")]), "ABERTA");
+});
+
+test("desistência encerra o contrato, exceto quando o próprio documento foi cancelado", () => {
+  const withdrawal = { ...issuance("000001"), motivo_endosso: "DESISTÊNCIA" };
+  assert.equal(status([original()], [withdrawal]), "CANCELADA");
+  assert.equal(status([original()], [{ ...withdrawal, motivo_endosso: "DESISTENCIA_CONTRATUAL" }]), "CANCELADA");
+  assert.equal(status([original()], [withdrawal, cancellation("000002", "000001")]), "ABERTA");
+});
+
 test("C seguido de A vigente usa a cobrança do documento substituto", () => {
   const docs = [cancellation("000001", "000000"), issuance("000002")];
   const staleOriginal = original({ data_vencimento: "2025-12-08" });

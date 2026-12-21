@@ -90,6 +90,7 @@ export function AnalyticsDashboard({
   const workspace = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const requestFocus = useRef<HTMLElement | null>(null);
+  const dashboardScroll = useRef(0);
   const focusedId = view?.ids[view.index];
   const expanded = Boolean(focusedId);
   const visibleIds = layout.order.filter(
@@ -129,11 +130,13 @@ export function AnalyticsDashboard({
 
   useEffect(() => {
     if (!expanded) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const scroller = workspace.current?.closest<HTMLElement>("[data-app-scroll]") ?? document.body;
+    const previousOverflow = scroller.style.overflowY;
+    scroller.style.overflowY = "hidden";
     return () => {
-      document.body.style.overflow = previousOverflow;
-      requestFocus.current?.focus();
+      scroller.style.overflowY = previousOverflow;
+      scroller.scrollTop = dashboardScroll.current;
+      requestFocus.current?.focus({ preventScroll: true });
     };
   }, [expanded]);
 
@@ -144,6 +147,7 @@ export function AnalyticsDashboard({
   }, [focusedId]);
 
   function openView(ids: AnalyticsChartId[], presentation: boolean) {
+    dashboardScroll.current = workspace.current?.closest<HTMLElement>("[data-app-scroll]")?.scrollTop ?? 0;
     requestFocus.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setView({ ids, index: 0, presentation });
@@ -355,7 +359,7 @@ export function AnalyticsDashboard({
                         externalPeriod && "grid grid-rows-[auto_1fr]",
                         expanded && !current && "hidden",
                         current &&
-                          "fixed inset-0 z-40 mx-0 block overflow-y-auto bg-background px-3 pb-4 pt-[max(.75rem,env(safe-area-inset-top))] sm:px-6",
+                          "fixed inset-0 z-40 mx-0 block overflow-x-hidden overflow-y-auto overscroll-y-contain bg-background px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(.75rem,env(safe-area-inset-top))] sm:px-6",
                       )}
                     >
                       {current && (

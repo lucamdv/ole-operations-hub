@@ -6,7 +6,7 @@ import {
   geographicStates,
   normalizeGeographicName,
 } from "./geography-catalog.ts";
-import type { GeographicAnalytics, PublishedGeographicMetric } from "./geography.ts";
+import { geographicScopeMask, type GeographicAnalytics, type PublishedGeographicMetric } from "./geography.ts";
 import { insuredPartCpf } from "./insured-identity.server.ts";
 
 const MIN_DISTINCT_PEOPLE = 5;
@@ -168,20 +168,82 @@ function protectComplement(
   return { groups, releasable };
 }
 
+function publishInsuredTerritories(
+  cells: GeographicAnalytics["cells"],
+  people: ReadonlyMap<string, { states: Set<PortfolioState>; territories: Territory[] }>,
+) {
+  const populations = new Map<number, Contribution[]>();
+  for (const [subject, { states, territories }] of people) {
+    const statesOfResidence = new Set(territories.map(({ stateCode }) => stateCode));
+    if (statesOfResidence.size !== 1) continue;
+    const municipalities = new Set(territories.flatMap(({ municipalityCode }) => municipalityCode ?? []));
+    const territory = {
+      stateCode: territories[0]!.stateCode,
+      municipalityCode: municipalities.size === 1 ? [...municipalities][0]! : null,
+    };
+    const mask = geographicScopeMask([...states]);
+    const population = populations.get(mask) ?? [];
+    population.push({ territory, subject, value: 1 });
+    populations.set(mask, population);
+  }
+
+  // Disjoint membership groups prevent differences between overlapping DP-22 filters
+  // from revealing the size of an otherwise suppressed group.
+  const regions = new Map<string, { membership: number; count: number; released: boolean }[]>();
+  function survey(
+    population: Contribution[],
+    note: (code: string, rows: readonly Contribution[], released: boolean) => void,
+  ) {
+    const national = isPublishable(population, "insured");
+    note("BR", population, national);
+    const states = protectComplement(population, (row) => row.territory?.stateCode, "insured");
+    for (const [stateCode, group] of states.groups) {
+      const stateReleased = national && states.releasable.has(stateCode);
+      note(stateCode, group, stateReleased);
+      const cities = protectComplement(group, (row) => row.territory?.municipalityCode, "insured");
+      for (const [code, cityRows] of cities.groups) {
+        note(code, cityRows, stateReleased && cities.releasable.has(code));
+      }
+    }
+  }
+  for (const [membership, population] of populations) {
+    survey(population, (code, rows, released) => {
+      const region = regions.get(code) ?? [];
+      region.push({ membership, count: rows.length, released });
+      regions.set(code, region);
+    });
+  }
+  for (const mask of [1, 2, 4]) {
+    const population = [...populations].flatMap(([membership, rows]) => membership & mask ? rows : []);
+    survey(population, (code, rows, released) => {
+      if (released) ((cells[code] ??= {})[mask] ??= {}).insured = rows.length;
+    });
+  }
+  for (const [code, groups] of regions) {
+    for (const mask of [3, 5, 6, 7]) {
+      const selected = groups.filter(({ membership }) => Boolean(mask & membership));
+      if (!selected.length || selected.some(({ released }) => !released)) continue;
+      ((cells[code] ??= {})[mask] ??= {}).insured = selected.reduce((total, { count }) => total + count, 0);
+    }
+  }
+}
+
 export function deriveGeographicAnalytics(
   policies: readonly PolicySource[],
   referenceDate: string,
+  verifiedInsured?: ReadonlyMap<string, string>,
 ): GeographicAnalytics {
   const contributions = new Map(
     CONTRACT_STATES.map((state) => [
       state,
       { policies: [], capital: [], delinquencyRate: [] } as Record<
-        PublishedGeographicMetric,
+        (typeof metrics)[number],
         Contribution[]
       >,
     ]),
   );
   const seen = new Set<string>();
+  const people = new Map<string, { states: Set<PortfolioState>; territories: Territory[] }>();
   for (const policy of policies) {
     if (!policy.policyNumber || seen.has(policy.policyNumber)) continue;
     seen.add(policy.policyNumber);
@@ -189,6 +251,12 @@ export function deriveGeographicAnalytics(
     const insured = insuredPart(proposta);
     const territory = findTerritory(insured);
     const subject = privacySubject(insured);
+    if (subject && verifiedInsured?.get(policy.policyNumber) === subject) {
+      const person = people.get(subject) ?? { states: new Set<PortfolioState>(), territories: [] };
+      person.states.add(policy.state);
+      if (territory) person.territories.push(territory);
+      people.set(subject, person);
+    }
     const rows = contributions.get(policy.state)!;
     rows.policies.push({ territory, subject, value: 1 });
     const capital = capitalCents(proposta);
@@ -250,5 +318,6 @@ export function deriveGeographicAnalytics(
     }
   }
 
+  publishInsuredTerritories(cells, people);
   return { referenceDate, cells };
 }

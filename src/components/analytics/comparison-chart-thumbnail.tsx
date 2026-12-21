@@ -358,7 +358,7 @@ function GeographyPreview({ aggregates }: Pick<Props, "aggregates">) {
   const regions = mesh.map(([code, path]) => ({
     code,
     path,
-    value: aggregates.geography?.cells[code]?.[active]?.capital ?? null,
+    value: aggregates.geography?.cells[code]?.[active]?.insured ?? null,
   }));
   const maximum = Math.max(0, ...regions.map(({ value }) => value ?? 0));
   return (
@@ -604,11 +604,12 @@ function CollectionPreview({ id, aggregates }: Props) {
 }
 
 function CohortPreview({ aggregates }: Pick<Props, "aggregates">) {
-  const days = aggregates.financialEvidence?.insuredPayments?.acquisitions.days;
-  if (!days?.length) return <Empty />;
+  const acquisitions = aggregates.financialEvidence?.insuredPayments?.acquisitions;
+  if (!acquisitions?.days.length) return <Empty />;
   const periods = 5;
   const rows = buildCohortMatrix({
-    days,
+    days: acquisitions.days,
+    activity: acquisitions.activity,
     referenceMonth: aggregates.financialHealth.referenceDate.slice(0, 7),
     periods,
   }).slice(-4);
@@ -628,7 +629,7 @@ function CohortPreview({ aggregates }: Pick<Props, "aggregates">) {
           <strong>{count(insuredCount)}</strong>
           {cells.map((cell, index) => (
             <span key={index}>
-              {cell.status === "verified"
+              {cell.status === "entry" || cell.status === "observed"
                 ? percent.format(cell.percent) + "%"
                 : cell.status === "unknown"
                   ? "–"

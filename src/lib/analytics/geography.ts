@@ -1,5 +1,5 @@
 import type { PortfolioState } from "./contract-scope.ts";
-import { geographicMunicipalities, geographicStates } from "./geography-catalog.ts";
+import { GEOGRAPHIC_BRAZIL_POPULATION, geographicMunicipalities, geographicStates } from "./geography-catalog.ts";
 
 export const GEOGRAPHIC_METRICS = {
   capital: {
@@ -15,7 +15,7 @@ export const GEOGRAPHIC_METRICS = {
   insured: {
     label: "Quantidade de segurados",
     format: "count",
-    description: "Aguardando confirmação da identidade do segurado entre contratos.",
+    description: "Segurados distintos com identidade comprovada e território reconhecido. Células pequenas são protegidas.",
   },
   monthlyPremium: {
     label: "Prêmio mensal",
@@ -46,7 +46,7 @@ export const GEOGRAPHIC_METRICS = {
 } as const;
 
 export type GeographicMetric = keyof typeof GEOGRAPHIC_METRICS;
-export type PublishedGeographicMetric = "capital" | "policies" | "delinquencyRate";
+export type PublishedGeographicMetric = "capital" | "policies" | "delinquencyRate" | "insured";
 
 export interface GeographicAnalytics {
   referenceDate: string;
@@ -70,6 +70,7 @@ export function isPublishedGeographicMetric(
   return (
     metric === "capital" ||
     metric === "policies" ||
+    metric === "insured" ||
     metric === "delinquencyRate" ||
     metric === "population"
   );
@@ -82,6 +83,7 @@ export function readGeographicMetric(
   states: readonly PortfolioState[],
 ): number | null {
   if (metric === "population") {
+    if (code === "BR") return GEOGRAPHIC_BRAZIL_POPULATION;
     return (geographicStates[code] ?? geographicMunicipalities[code])?.population ?? null;
   }
   if (!isPublishedGeographicMetric(metric)) return null;

@@ -91,7 +91,7 @@ export function GeographicIntelligence({
   contractStates,
   portfolioCount = null,
 }: GeographicIntelligenceProps) {
-  const [metric, setMetric] = useState<GeographicMetric>("capital");
+  const [metric, setMetric] = useState<GeographicMetric>("insured");
   const [display, setDisplay] = useState<"choropleth" | "intensity">("choropleth");
   const [location, setLocation] = useState<{ state: string | null; city: string | null }>({
     state: null,
@@ -229,10 +229,8 @@ export function GeographicIntelligence({
   const population =
     currentCity?.population ?? currentState?.population ?? GEOGRAPHIC_BRAZIL_POPULATION;
   const noScope = !contractStates.length && metric !== "population";
-  const scopeCode = currentCity?.code ?? currentState?.code;
-  const focusValue = scopeCode
-    ? readGeographicMetric(aggregates, scopeCode, metric, contractStates)
-    : null;
+  const scopeCode = currentCity?.code ?? currentState?.code ?? "BR";
+  const focusValue = readGeographicMetric(aggregates, scopeCode, metric, contractStates);
   const resultIndex = Math.min(selectedResult, results.length - 1);
   const expanded = Boolean(searchOpen && search && results.length);
   const emptyTerritories = useMemo(() => {
@@ -670,7 +668,7 @@ export function GeographicIntelligence({
               </span>
             </p>
           </div>
-          {scopeCode && metric !== "population" && (
+          {(scopeCode !== "BR" || metric === "insured") && metric !== "population" && (
             <dl className="geo-territory-indicator">
               <dt>{metricLabel}</dt>
               <dd className="tabular-nums" data-unavailable={focusValue === null || undefined}>

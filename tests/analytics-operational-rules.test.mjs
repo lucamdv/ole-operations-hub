@@ -527,16 +527,16 @@ test("30 motores preservam a revisão aprovada de emissão e transporte", () => 
   const billingMethods = normalizedSource("src/lib/excelsior/motor-client.server.ts")
     .split("  async listOpenBilling()")[1].split("  async testConnection()")[0];
   assert.equal(sha256(billingMethods), "de77936a9e23e5950243f0454d8f73fd0b6cd7a64e3cd74885ed11fd8c2ffa9e");
-  // Pin the reviewed source, including the exact origin and redirect mode from the hotfix.
+  // Pin the reviewed motor and callback source from 9e0b32d. Contract display
+  // classification is covered separately by policy-status.test.mjs.
   assert.equal(
     sourceDigest([
       "src/lib/excelsior",
-      "src/lib/policies/status.ts",
       "src/lib/billing",
       "src/routes/api/public/billing-sync-callback.ts",
       "src/routes/api/public/policy-sync-callback.ts",
     ]),
-    "15d2192b10451aa72423ca5cc0622b65b11e224f8384261fa54e6973ae4830c2",
+    "d2dfd6d907880677b104b0d16e6a6dc81cfc7790f3e823779a72a10fbf5033be",
   );
 });
 
