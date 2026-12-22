@@ -18,7 +18,7 @@
 | 13 | Distribuição de Profissões | Ativas na posição atual, deduplicar após elegibilidade. | Implementado | Ranking por segurado, CBO, busca, tabela e Excel no recorte. Ocupações divergentes ficam em revisão. |
 | 14 | Inteligência Geográfica | Ativas na exposição atual, com privacidade em todos os níveis. | Implementado parcialmente | Brasil, Estado e Cidade, coroplético e modo de intensidade por agregados publicáveis sobre a malha do IBGE. A fonte intramunicipal segura segue como dependência separada. |
 | 15 | Relações de Beneficiários | Ativas na carteira atual, denominador próprio por perspectiva. | Implementado parcialmente | Três perspectivas, Excel e capital básico/acidental separado. Coberturas com divergência posterior ficam em revisão. Vigência da alocação ainda exige confirmação. |
-| 16 | Cohorts | Primeiro pagamento efetivo e permanência no histórico. | Implementado parcialmente | Aquisições observadas e matriz M0–M11. Distingue futuro, ausência de evidência e zero comprovado. Permanência e recuperação reais exigem histórico efetivo. |
+| 16 | Coorte de retenção por cobertura paga | Apólice original e aniversários mensais. | Implementado para validação | [M0–M11, periodicidade e evidência](coorte-cobertura.md). |
 | 17 | Volume de Emissões | Eventos elegíveis no período. | Implementado com recuperação preparada | Leitura de emissão original em Fortaleza, agrupamentos e detalhamento. A aplicação em produção segue sujeita à aprovação. |
 | 18 | Reincidência de Erros | Governança e universo de ocorrências. | Implementado | Reincidência com histórico anterior, exceções vigentes, tipos, categorias, agregados e indicação de cobertura. Homologação autenticada pendente. |
 | 19 | Taxa de Inconsistências | Denominador de unidades efetivamente auditadas. | Implementado | Denominador auditado conferido na origem, filtros, taxa ponderada, cobertura e tabela. Homologação autenticada pendente. |
@@ -32,7 +32,7 @@
 | DP-01 | LTV exclusivamente em prêmio bruto acumulado efetivamente pago em USD pelo segurado. | [Contratos](contratos.md). |
 | DP-02 | Revogada. CAC saiu do escopo. | Ausente do catálogo ativo. |
 | DP-03 | Churn efetivo por cancelamento ou por suspensão após inadimplência. Risco de cliente ativo distingue atraso e pré-suspensão. | [Sprint 5](sprint-05.md), RN-05, RN-10, RN-11 e RN-12. Fonte temporal pendente. |
-| DP-04 | Recuperação e coorte original | Recuperação preserva a coorte da primeira quitação. Série de permanência depende de trilha efetiva. |
+| DP-04 | Recuperação e coorte original | No histórico por CPF, a recuperação preserva a coorte da primeira quitação. Série de permanência depende de trilha efetiva. |
 | DP-05 | Obrigações elegíveis no fechamento, recuperação elegível, valor anual no mês de renovação e expectativa inicial imutável. | [Metodologia atual](metodologia-previsao.md). População congelada comparável e migração ensaiada localmente. |
 | DP-06 | Sete perspectivas geográficas, capital como padrão | [Mapa IBGE](metodologia-geografia.md). Heatmap municipal usa agregados publicáveis. Áreas intramunicipais dependem de fonte segura. |
 | DP-07 | USD | Auditoria de moeda e contratos por módulo |

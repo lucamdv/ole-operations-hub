@@ -1,3 +1,4 @@
+import { summarizePaidCoverage } from "./paid-coverage.server.ts";
 import {
   buildDocumentLineage,
   documentLineageId,
@@ -560,6 +561,7 @@ export function buildFinancialReadModel(
     paymentTime: buildPaymentTimeSeries(
       paymentTimeSources(policies, endorsements, billing, records, reconciliation), asOf, options.onPaymentTimeEvidence,
     ),
+    paidCoverage: summarizePaidCoverage(reconciliation, records, docs, policyStatuses, asOf),
     insuredPayments: options.insuredByPolicy
       ? summarizeInsuredPayments(reconciliation, options.insuredByPolicy, asOf)
       : undefined,

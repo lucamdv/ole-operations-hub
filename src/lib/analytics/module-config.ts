@@ -40,7 +40,7 @@ export const ANALYTICS_MODULES = {
   beneficiaries: { tab: "portfolio", contract: "active", period: null, width: "full" },
   geography: { tab: "portfolio", contract: "active", period: null, width: "full" },
   retention: { tab: "portfolio", contract: null, period: null, width: "half" },
-  cohorts: { tab: "portfolio", contract: null, period: "settlement", width: "half" },
+  cohorts: { tab: "portfolio", contract: null, period: "coverageStart", width: "half" },
   recurrence: { tab: "operational", contract: null, period: "auditMonth", width: "full" },
   inconsistencyRate: { tab: "operational", contract: null, period: "audit", width: "full" },
   corrections: { tab: "operational", contract: null, period: "correction", width: "half" },

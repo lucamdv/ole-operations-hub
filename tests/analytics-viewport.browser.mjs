@@ -43,14 +43,14 @@ test("shell autenticado mantém a rolagem na área correta antes e depois da exp
         const page = await context.newPage();
         await page.goto(new URL("/analytics", base).href);
         await page.getByRole("tab", {name: "Carteira", exact: true}).click();
-        const opener = page.getByRole("button", {name: "Expandir Coortes de aquisição", exact: true});
+        const opener = page.getByRole("button", {name: "Expandir Retenção por cobertura paga", exact: true});
         await opener.scrollIntoViewIfNeeded();
         const before = await dimensions(page);
         assertRoot(before);
         assert.equal(before.mainOverflow, "auto");
         assert.ok(before.mainContentHeight > before.mainHeight);
         await opener.click();
-        const dialog = page.getByRole("dialog", {name: "Coortes de aquisição", exact: true});
+        const dialog = page.getByRole("dialog", {name: "Retenção por cobertura paga", exact: true});
         await dialog.waitFor();
         const close = dialog.getByRole("button", {name: "Fechar", exact: true});
         await close.focus();
