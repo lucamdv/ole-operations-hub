@@ -5,14 +5,25 @@ import {
 } from "./paid-coverage.ts";
 import { isCivilDate } from "./date-filter.ts";
 import { contractEffectiveDate } from "./contract-effective-date.ts";
-import type {
-  Reconciliation,
-  DocumentaryInstallment,
-} from "./financial-reconciliation.ts";
+import type { DocumentLineage } from "./document-lineage.ts";
 import type { PolicyStatus } from "../policies/status.ts";
 
 type Interval = { start: string; end: string };
-type Document = { proposal: unknown; source: unknown; policy: string };
+interface Evidence {
+  id: string;
+  policy: string;
+  source: unknown;
+  proposal: unknown;
+  original: boolean;
+  cancellation: boolean;
+  target: string | null;
+  annulled: boolean;
+  replacement: boolean;
+  reason: string | null;
+  description: string;
+  observed: boolean;
+  paid: boolean;
+}
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 
@@ -52,101 +63,154 @@ function interval(proposal: unknown): Interval | null {
   return result;
 }
 
-// Reuse the verified chain. An administrative replacement can shorten its period,
-// but cannot establish a second purchase or extend an unrelated obligation.
+// A paid interval proves coverage, not a second cash receipt. Keep this
+// projection separate from monetary reconciliation and its due-date slots.
 export function summarizePaidCoverage(
-  reconciliation: Reconciliation,
-  records: readonly DocumentaryInstallment[],
-  docs: ReadonlyMap<string, Document>,
+  documents: readonly Evidence[],
+  lineage: DocumentLineage,
   statuses: ReadonlyMap<string, PolicyStatus>,
   asOf: string,
 ): PaidCoverage {
-  const byId = new Map(records.map((row) => [row.id, row]));
-  const contracts = new Map<
-    string,
-    { initial?: Interval; periods: Interval[] }
-  >();
-  const pending = new Map<string, Interval[]>();
-  function flag(policy: string, period: Interval | null) {
-    const list = pending.get(policy) ?? [];
-    list.push(period ?? { start: "0001-01-01", end: "9999-12-31" });
-    pending.set(policy, list);
+  const predecessors = new Map(
+    lineage.edges.map((edge) => [edge.successorId, edge.predecessorId]),
+  );
+  const byPolicy = new Map<string, Evidence[]>();
+  for (const doc of documents) {
+    const list = byPolicy.get(doc.policy) ?? [];
+    list.push(doc);
+    byPolicy.set(doc.policy, list);
   }
   const excluded = new Set<string>();
-  const documents = new Map<
-    string,
-    {
-      id: string;
-      numero_apolice: string;
-      numero_endosso: string;
-      proposta: unknown;
-    }[]
-  >();
-  for (const [id, doc] of docs) {
-    const list = documents.get(doc.policy) ?? [];
-    list.push({
-      id,
-      numero_apolice: doc.policy,
-      numero_endosso: id.slice(-6),
-      proposta: doc.source,
-    });
-    documents.set(doc.policy, list);
-  }
-  for (const issue of reconciliation.issues) {
-    if (issue.affectsPayments === false) continue;
-    for (const id of issue.documentaryIds) {
-      const row = byId.get(id);
-      if (row?.payment)
-        flag(row.policyId, interval(docs.get(row.documentId)?.proposal));
-    }
-  }
-  for (const obligation of reconciliation.obligations) {
-    const { policyId, payment, currentDocumentaryId } = obligation;
-    if (
-      !payment ||
-      obligation.paymentStatus !== "settled" ||
-      obligation.terminated ||
-      !currentDocumentaryId ||
-      (payment.date && payment.date > asOf)
-    )
-      continue;
-    const root = byId.get(obligation.id);
-    const current = byId.get(currentDocumentaryId);
-    if (!root || !current) continue;
-    const original = root.documentId.endsWith(":000000");
-    const source = docs.get(root.documentId);
-    const wrapper = object(
-      object(object(source?.source).endosso_A).proposta_endosso_A,
-    );
-    if (
-      root.confirmedLineage ||
-      (!original && wrapper.motivo_endosso !== "FATURA")
-    ) {
-      flag(policyId, interval(source?.proposal));
-      continue;
-    }
-    const initial = interval(source?.proposal);
-    const active = interval(docs.get(current.documentId)?.proposal);
-    if (!initial || !active || initial.start !== active.start) {
-      if (original) excluded.add(policyId);
-      else flag(policyId, initial ?? active);
-      continue;
-    }
-    const entry = contracts.get(policyId) ?? { periods: [] };
-    if (original) entry.initial = initial;
-    entry.periods.push({
-      start: initial.start,
-      end: active.end < initial.end ? active.end : initial.end,
-    });
-    contracts.set(policyId, entry);
-  }
   const groups = new Map<string, CoverageBucket>();
-  for (const [policy, entry] of contracts) {
-    if (!entry.initial) {
+  for (const [policy, docs] of byPolicy) {
+    if (!docs.some((doc) => doc.observed)) continue;
+    const originals = docs.filter((doc) => doc.original);
+    const original = originals[0];
+    const initial = original && interval(original.proposal);
+    if (originals.length !== 1 || !initial) {
       excluded.add(policy);
       continue;
     }
-    const { start, end } = entry.initial;
+    const { start, end } = initial;
+    const changes = docs.filter((doc) => doc.cancellation);
+    const cancellations = (id: string) =>
+      changes.filter((doc) => doc.target === id);
+    const originalChanges = cancellations(original.id);
+    if (originalChanges.some((doc) => doc.annulled)) continue;
+    if (originalChanges.some((doc) => !doc.replacement)) {
+      excluded.add(policy);
+      continue;
+    }
+    const periods: Interval[] = [];
+    const pending: Interval[] = [];
+    let acquired = false;
+    const candidates = docs
+      .filter(
+        (doc) =>
+          !doc.cancellation &&
+          doc.observed &&
+          !cancellations(doc.id).length &&
+          !lineage.cancelled.has(doc.id),
+      )
+      .map((doc) => ({ doc, period: interval(doc.proposal) }));
+    for (const { doc, period } of candidates) {
+      if (!period) {
+        pending.push({ start, end: "9999-12-31" });
+        continue;
+      }
+      const sameStart = candidates.filter(
+        (other) => other.period?.start === period.start,
+      );
+      if (
+        !doc.paid ||
+        sameStart.length !== 1 ||
+        lineage.unresolved.has(doc.id)
+      ) {
+        pending.push(period);
+        continue;
+      }
+      // A verified link outranks matching dates. A shifted replacement
+      // cannot silently pay a different anniversary.
+      let root = doc;
+      let conflict = false;
+      while (predecessors.has(root.id)) {
+        const ancestor = docs.find(
+          (item) => item.id === predecessors.get(root.id),
+        );
+        const intervalBefore = ancestor && interval(ancestor.proposal);
+        if (
+          !ancestor ||
+          ancestor.id >= root.id ||
+          !intervalBefore ||
+          intervalBefore.start !== period.start ||
+          intervalBefore.end < period.end
+        ) {
+          if (intervalBefore) pending.push(intervalBefore);
+          conflict = true;
+          break;
+        }
+        root = ancestor;
+      }
+      if (conflict) {
+        pending.push(period);
+        continue;
+      }
+      const previous = docs.filter((other) => {
+        const intermediate =
+          root.reason === "AJUSTE" || root.reason === "RESILICAO";
+        if (
+          root !== doc &&
+          other !== root &&
+          !(intermediate && other.original && other.id < root.id)
+        )
+          return false;
+        if (other.cancellation || other.id >= doc.id) return false;
+        const old = interval(other.proposal);
+        const [change, ...extra] = cancellations(other.id);
+        return (
+          change?.replacement &&
+          !extra.length &&
+          old?.start === period.start &&
+          (old.end === period.end ||
+            (doc.reason === "RESILICAO" && old.end > period.end))
+        );
+      });
+      if (period.start === start) {
+        // The only surviving paid version must corroborate the initial
+        // coverage. Never infer a replacement solely from adjacent numbers.
+        if (
+          doc.original ||
+          (previous.includes(original) &&
+            period.end <= end &&
+            (root === original ||
+              ((root === doc || previous.includes(root)) &&
+                previous.every(
+                  (item) =>
+                    item.original ||
+                    item.reason === "AJUSTE" ||
+                    item.reason === "RESILICAO",
+                ))))
+        ) {
+          acquired = true;
+          periods.push(period);
+        }
+        continue;
+      }
+      if (period.start < start) continue;
+      const invoice =
+        doc.reason === "FATURA" ||
+        (doc.reason === "AJUSTE" &&
+          /^fatura mensal\b/i.test(doc.description.trim()) &&
+          doc.description.includes(period.start) &&
+          doc.description.includes(period.end));
+      if (invoice || previous.some((old) => old.reason === "FATURA"))
+        periods.push(period);
+      else pending.push(period);
+    }
+    if (!acquired) {
+      excluded.add(policy);
+      continue;
+    }
     if (start > asOf) continue;
     const days = (Date.parse(end) - Date.parse(start)) / 86400000;
     const frequency =
@@ -161,9 +225,32 @@ export function summarizePaidCoverage(
     }
     const cancelled = statuses.get(policy) === "CANCELADA";
     const stop = cancelled
-      ? contractEffectiveDate(documents.get(policy) ?? [], "CANCELADA", asOf)
-          ?.effectiveOn
+      ? contractEffectiveDate(
+          docs.map((doc) => ({
+            id: doc.id,
+            numero_apolice: policy,
+            numero_endosso: doc.id.slice(-6),
+            proposta: doc.source,
+          })),
+          "CANCELADA",
+          asOf,
+        )?.effectiveOn
       : undefined;
+    // A C cancelling a later invoice does not erase earlier, fully paid
+    // periods. This boundary applies only to the invoice, not to churn.
+    const voided = changes.filter(
+      (c) => c.annulled && c.reason === "RESILICAO",
+    );
+    const voidedInvoice =
+      voided.length === 1 &&
+      docs.find(
+        (doc) => doc.id === voided[0]?.target && doc.reason === "FATURA",
+      );
+    const boundary = voidedInvoice
+      ? interval(voidedInvoice.proposal)?.start
+      : undefined;
+    const lastPeriodVoided =
+      boundary && periods.every((p) => p.end <= boundary);
     if (stop && stop <= start) {
       excluded.add(policy);
       continue;
@@ -181,13 +268,12 @@ export function summarizePaidCoverage(
       const day = anniversary(start, j);
       if (day > asOf || (stop && day >= stop)) break;
       const covers = (p: Interval) => p.start <= day && day < p.end;
-      if (j > 0 && cancelled && !stop) bucket.uncertain[j]!++;
-      else if (entry.periods.some(covers)) bucket.paid[j]!++;
-      else if (pending.get(policy)?.some(covers)) bucket.uncertain[j]!++;
+      if (j > 0 && cancelled && !stop && !lastPeriodVoided)
+        bucket.uncertain[j]!++;
+      else if (periods.some(covers)) bucket.paid[j]!++;
+      else if (pending.some(covers)) bucket.uncertain[j]!++;
     }
     groups.set(key, bucket);
   }
-  for (const policy of pending.keys())
-    if (!contracts.has(policy)) excluded.add(policy);
   return { asOf, buckets: [...groups.values()], excluded: excluded.size };
 }

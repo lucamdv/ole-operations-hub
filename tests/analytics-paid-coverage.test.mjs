@@ -6,7 +6,7 @@ import {
   anniversary,
 } from "../src/lib/analytics/paid-coverage.ts";
 
-function model(events, asOf = "2026-12-22", statuses = {}) {
+function model(events, asOf = "2026-12-22", statuses = {}, prepare = () => {}) {
   const policies = [],
     docs = [],
     billing = [];
@@ -83,6 +83,7 @@ function model(events, asOf = "2026-12-22", statuses = {}) {
       data_quitacao: paid ? paid + "T12:00:00-03:00" : null,
     });
   }
+  prepare(policies, docs, billing);
   const data = buildFinancialReadModel(policies, docs, billing, {
     asOf,
     thresholdDays: 10,
@@ -194,4 +195,135 @@ test("cobertura inicial inválida não vira aquisição", () => {
   const data = model([["1", 0, "2026-01-01", null, "2026-01-01"]]);
   assert.equal(data.excluded, 1);
   assert.deepEqual(coverageMatrix(data), []);
+});
+
+test("o retrato atual não desloca o M0 nem invalida o prêmio histórico", () => {
+  const events = [
+    ["1", 0, "2026-05-07", "2026-06-07", "2026-05-08"],
+    ["1", 1, "2026-06-07", "2026-07-07", "2026-06-15"],
+  ];
+  const data = model(events, undefined, {}, (p, d) => {
+    p[0].proposta = structuredClone(
+      d[1].proposta.endosso_A.proposta_endosso_A.proposta,
+    );
+    p[0].proposta.pagamento.parcelas[0].composicao_premio_parcela[0].valor_premio = 99;
+  });
+  assert.equal(data.buckets[0]?.date, "2026-05-07");
+  assert.equal(data.buckets[0]?.paid[1], 1);
+});
+test("sem o original histórico a posição atual não comprova aquisição", () => {
+  const data = model(
+    [["1", 0, "2026-01-01", "2026-02-01", "2026-01-01"]],
+    undefined,
+    {},
+    (_, d) => d.pop(),
+  );
+  assert.equal(data.buckets.length, 0);
+  assert.equal(data.excluded, 1);
+});
+test("vencimento repetido não mistura duas coberturas pagas distintas", () => {
+  const data = model(
+    [
+      ["1", 0, "2026-01-01", "2026-02-01", "2026-01-01"],
+      ["1", 1, "2026-02-01", "2026-03-01", "2026-02-01"],
+    ],
+    undefined,
+    {},
+    (_, d, b) => (b[1].data_vencimento = b[0].data_vencimento),
+  );
+  assert.deepEqual(data.buckets[0]?.paid.slice(0, 2), [1, 1]);
+});
+test("a anuidade com troca de beneficiário continua sendo uma única contratação", () => {
+  const data = model([
+    ["1", 0, "2026-01-01", "2027-01-01", null],
+    ["1", 1, null, null, null, "C", "000000"],
+    ["1", 2, "2026-01-01", "2027-01-01", "2026-02-01", "AJUSTE", "000000"],
+    ["1", 3, null, null, null, "C", "000002"],
+    ["1", 4, "2026-01-01", "2027-01-01", "2026-05-01", "AJUSTE"],
+  ]);
+  const [row] = coverageMatrix(data, "annual");
+  assert.equal(row?.contracts, 1);
+  assert.equal(row?.cells[11].paid, 1);
+});
+test("anulação expressa do original impede reaproveitar a baixa anterior", () => {
+  const data = model(
+    [
+      ["1", 0, "2026-01-01", "2026-02-01", "2026-01-01"],
+      ["1", 1, null, null, null, "C", "000000"],
+    ],
+    undefined,
+    {},
+    (_, d) =>
+      (d[1].proposta.endosso_C.proposta_endosso_C.tipo_cancelamento =
+        "ANULACAO"),
+  );
+  assert.deepEqual(data.buckets, []);
+});
+test("anulação da última fatura preserva os períodos pagos anteriores", () => {
+  const data = model(
+    [
+      ["1", 0, "2026-09-09", "2026-10-09", "2026-09-09"],
+      ["1", 1, "2026-10-09", "2026-11-09", "2026-10-11"],
+      ["1", 2, "2026-11-09", "2026-12-09", null],
+      ["1", 3, null, null, null, "C", "000002"],
+    ],
+    undefined,
+    { 1: "CANCELADA" },
+    (_, docs) => {
+      Object.assign(docs[3].proposta.endosso_C.proposta_endosso_C, {
+        motivo_endosso: "RESILICAO",
+        tipo_cancelamento: "ANULACAO",
+      });
+    },
+  );
+  assert.deepEqual(
+    coverageMatrix(data)[0]
+      .cells.slice(0, 3)
+      .map((c) => c.percent),
+    [100, 100, 0],
+  );
+});
+test("não conta valor divergente ou estornado como cobertura", () => {
+  for (const change of [
+    { valor_total: 50 },
+    { situacao_emissao: "Estornada" },
+  ]) {
+    const data = model(
+      [["1", 0, "2026-01-01", "2026-02-01", "2026-01-02"]],
+      undefined,
+      {},
+      (_, d, b) => Object.assign(b[0], change),
+    );
+    assert.equal(data.buckets.length, 0);
+  }
+});
+test("o predecessor comprovado prevalece sobre coincidência de datas", () => {
+  const data = model([
+    ["1", 0, "2026-01-01", "2026-02-01", null],
+    ["1", 1, "2026-02-01", "2026-03-01", null],
+    ["1", 2, null, null, null, "C", "000000"],
+    ["1", 3, null, null, null, "C", "000001"],
+    ["1", 4, "2026-01-01", "2026-02-01", "2026-02-19", "AJUSTE", "000001"],
+  ]);
+  assert.equal(data.buckets.length, 0);
+});
+test("uma fatura substituta deslocada não paga um novo aniversário", () => {
+  const data = model([
+    ["1", 0, "2026-01-01", "2026-02-01", "2026-01-01"],
+    ["1", 1, "2026-02-01", "2026-03-01", null],
+    ["1", 2, null, null, null, "C", "000001"],
+    ["1", 3, "2026-03-01", "2026-04-01", "2026-03-01", "FATURA", "000001"],
+  ]);
+  assert.equal(data.buckets[0].paid[2], 0);
+  assert.equal(data.buckets[0].uncertain[1], 1);
+});
+test("o elo final comprovado preserva o M0 após duas substituições da mesma cobertura", () => {
+  const data = model([
+    ["1", 0, "2026-03-01", "2026-04-01", null],
+    ["1", 1, null, null, null, "C", "000000"],
+    ["1", 2, "2026-03-01", "2026-04-01", null, "RESILICAO"],
+    ["1", 3, null, null, null, "C", "000002"],
+    ["1", 4, "2026-03-01", "2026-04-01", "2026-05-01", "FATURA", "000002"],
+  ]);
+  assert.equal(data.buckets[0]?.date, "2026-03-01");
 });
