@@ -2,7 +2,7 @@ import { memo, useId, type ReactNode } from "react";
 import nationalMesh from "../../../public/analytics-geography/BR.json" with { type: "json" };
 import type { AnalyticsAggregates } from "../../lib/analytics.functions";
 import { summarizeBeneficiaryRelations } from "../../lib/analytics/beneficiary-relations.ts";
-import { buildCohortMatrix } from "../../lib/analytics/cohort-matrix.ts";
+import { coverageMatrix } from "../../lib/analytics/paid-coverage.ts";
 import { CONTRACT_STATES, resolveContractStates } from "../../lib/analytics/contract-scope.ts";
 import {
   buildDynamicAgeHistogram,
@@ -604,37 +604,27 @@ function CollectionPreview({ id, aggregates }: Props) {
 }
 
 function CohortPreview({ aggregates }: Pick<Props, "aggregates">) {
-  const acquisitions = aggregates.financialEvidence?.insuredPayments?.acquisitions;
-  if (!acquisitions?.days.length) return <Empty />;
+  const coverage = aggregates.financialEvidence?.paidCoverage;
+  if (!coverage) return <Empty />;
   const periods = 5;
-  const rows = buildCohortMatrix({
-    days: acquisitions.days,
-    activity: acquisitions.activity,
-    referenceMonth: aggregates.financialHealth.referenceDate.slice(0, 7),
-    periods,
-  }).slice(-4);
+  const rows = coverageMatrix(coverage).slice(-4);
   if (!rows.length) return <Empty />;
   return (
     <span className="comparison-thumbnail-matrix">
-      {["Coorte", "Aquisições", ...Array.from({ length: periods }, (_, i) => `M${i}`)].map(
+      {["Coorte", "Contratos", ...Array.from({ length: periods }, (_, i) => `M${i}`)].map(
         (label) => (
           <strong key={label}>{label}</strong>
         ),
       )}
-      {rows.map(({ month, insuredCount, cells }) => (
+      {rows.map(({ month, contracts, cells }) => (
         <span className="comparison-thumbnail-matrix-row" key={month}>
           <span>
             {month.slice(5)}/{month.slice(2, 4)}
           </span>
-          <strong>{count(insuredCount)}</strong>
-          {cells.map((cell, index) => (
+          <strong>{count(contracts)}</strong>
+          {cells.slice(0, periods).map((cell, index) => (
             <span key={index}>
-              {cell.status === "entry" || cell.status === "observed"
-                ? percent.format(cell.percent) + "%"
-                : cell.status === "unknown"
-                  ? "–"
-                  : ""}
-            </span>
+              {cell ? cell.percent === null ? "–" : percent.format(cell.percent) + "%" : ""}</span>
           ))}
         </span>
       ))}

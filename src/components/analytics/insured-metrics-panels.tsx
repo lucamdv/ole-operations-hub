@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import type { AnalyticsAggregates } from "@/lib/analytics.functions";
-import { buildCohortMatrix } from "@/lib/analytics/cohort-matrix";
+import { coverageMatrix, type Frequency, type PaidCoverage } from "@/lib/analytics/paid-coverage";
 import { formatInt, formatUSD } from "@/lib/format";
 import { AnalyticsDataTable } from "./analytics-data-table";
 
@@ -162,40 +162,50 @@ export function InsuredRiskContent({ risk, referenceDate }: {
   );
 }
 
-export function InsuredCohortsContent({
-  acquisitions, from, to, referenceDate,
-}: Pick<Payments, "acquisitions"> & { from: string | null; to: string | null; referenceDate: string }) {
+const frequencies = { all: "Todas", monthly: "Mensal", annual: "Anual" } as const;
+
+export function InsuredCohortsContent({ coverage, from, to }: {
+  coverage: PaidCoverage; from: string | null; to: string | null;
+}) {
+  const [frequency, setFrequency] = useState<Frequency | "all">("all");
   const offsets = Array.from({ length: 12 }, (_, i) => `M${i}`);
-  const rows = buildCohortMatrix({ days: acquisitions.days, activity: acquisitions.activity,
-    referenceMonth: referenceDate.slice(0, 7), from, to, periods: offsets.length });
+  const rows = coverageMatrix(coverage, frequency, from, to);
   const percent = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
   return (
     <div className="space-y-3">
+      <div role="group" aria-label="Periodicidade inicial" className="flex flex-wrap items-center gap-1 text-xs">
+        <span className="mr-1 text-muted-foreground">Periodicidade</span>
+        {(["all", "monthly", "annual"] as const).map(key => (
+          <button key={key} type="button" aria-pressed={frequency === key}
+            className="min-h-10 rounded-md px-3 font-medium hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+            onClick={() => setFrequency(key)}>{frequencies[key]}</button>
+        ))}
+      </div>
       {rows.length ? (
-        <div role="region" aria-label="Matriz de aquisição e pagamentos observados" tabIndex={0} className="relative min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <div role="region" aria-label="Retenção por cobertura paga" tabIndex={0} className="relative min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <table className="w-full border-separate border-spacing-0 whitespace-nowrap text-xs tabular-nums">
             <thead className="bg-muted">
               <tr>
                 <th scope="col" className="sticky left-0 bg-muted px-2 py-2 text-left">Coorte</th>
-                <th scope="col" className="px-2 py-2 text-right">Aquisições</th>
+                <th scope="col" className="px-2 py-2 text-right">Contratos</th>
                 {offsets.map(label => <th key={label} scope="col" className="min-w-12 px-2 py-2 text-center">{label}</th>)}
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ month, insuredCount, cells }) => (
+              {rows.map(({ month, contracts, cells }) => (
                 <tr key={month}>
                   <th scope="row" className="sticky left-0 border-t border-border bg-background px-2 py-2 text-left font-medium"><time dateTime={month}>{asMonth(month)}</time></th>
-                  <td className="border-t border-border px-2 py-2 text-right font-medium">{formatInt(insuredCount)}</td>
+                  <td className="border-t border-border px-2 py-2 text-right font-medium">{formatInt(contracts)}</td>
                   {cells.map((cell, offset) => (
                     <td key={offset} className="border-t border-border px-2 py-2 text-center text-muted-foreground"
-                      aria-label={cell.status === "future" ? "Futuro" : cell.status === "unknown" ? "Sem evidência" : undefined}>
-                      {cell.status === "future" ? null : cell.status === "verified" ? (
-                        <span title={`${cell.recovered} recuperados na coorte original`}>{formatInt(cell.retained)} · {percent.format(cell.percent)}%</span>
-                      ) : cell.status === "entry" || cell.status === "observed" ? (
-                        <span className={cell.insuredCount ? "inline-block rounded bg-primary/10 px-1.5 py-0.5 font-medium text-foreground" : undefined}>
-                          {formatInt(cell.insuredCount)} · {percent.format(cell.percent)}%
+                      aria-label={cell ? undefined : "Futuro"}>
+                      {cell?.uncertain ? (
+                        <span title={`${cell.uncertain} com evidência incompleta`}>Pendente</span>
+                      ) : cell && (
+                        <span className={cell.paid ? "inline-block rounded bg-primary/10 px-1.5 py-0.5 font-medium text-foreground" : undefined}>
+                          {formatInt(cell.paid)}/{formatInt(cell.eligible)} · {percent.format(cell.percent!)}%
                         </span>
-                      ) : <span aria-hidden="true">–</span>}
+                      )}
                     </td>
                   ))}
                 </tr>
@@ -203,19 +213,18 @@ export function InsuredCohortsContent({
             </tbody>
           </table>
         </div>
-      ) : <p className={hint}>Nenhum primeiro pagamento conciliado no período.</p>}
-      <p className={hint}>M0 mostra a aquisição. M1 a M11 mostram segurados com quitação observada em cada mês. O mês atual está em andamento.</p>
+      ) : <p className={hint}>Nenhuma contratação com cobertura inicial paga neste recorte.</p>}
+      <p className={hint}>M0 é o início da primeira cobertura paga. Cada célula mostra contratos cobertos entre os que já chegaram ao aniversário mensal. Aniversários futuros ficam em branco. “Pendente” indica evidência incompleta.</p>
       <details className={hint}>
         <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:ring-2 focus-visible:ring-ring">Como é calculado</summary>
-        <p>Cada segurado conta uma vez por mês, mesmo com várias apólices. O zero indica ausência de quitação observada. As células futuras ficam em branco. A permanência contratual e a recuperação aguardam histórico efetivo do vínculo.</p>
+        <p>Cada nova apólice inicia uma contratação, inclusive para o mesmo CPF. Substituições preservam a origem. O aniversário usa o dia inicial ou o último dia do mês quando ele for mais curto. Uma anuidade quitada conta enquanto houver cobertura. O encerramento efetivo interrompe a retenção.</p>
       </details>
-      {acquisitions.undatedInsuredCount > 0 && <p className={hint}>A série exclui {count(acquisitions.undatedInsuredCount, "segurado", "segurados")} com pagamento sem data atribuível.</p>}
+      {coverage.excluded > 0 && <p className={hint}>Sem evidência suficiente na carteira para classificar {count(coverage.excluded, "contrato", "contratos")}.</p>}
       <AnalyticsDataTable table={{
-        title: "Aquisição e pagamentos observados por coorte", scope: [from ?? "Início da série", to ?? "Fim da série", `Quitações conciliadas até ${referenceDate}`],
-        columns: ["Mês", "Aquisições", ...offsets.flatMap(label => [`${label} segurados com quitação`, `${label} %`])],
-        rows: rows.map(({ month, insuredCount, cells }) => [asMonth(month), insuredCount, ...cells.flatMap((cell): (string | number | null)[] =>
-          cell.status === "entry" || cell.status === "observed" ? [cell.insuredCount, cell.percent]
-            : cell.status === "unknown" ? ["Sem evidência", null] : [null, null],
+        title: "Retenção por cobertura paga", scope: [frequencies[frequency], from ?? "Início da série", to ?? "Fim da série", `Posição em ${coverage.asOf}`],
+        columns: ["Mês", "Contratos", ...offsets.flatMap(label => [`${label} cobertos`, `${label} elegíveis`, `${label} %`])],
+        rows: rows.map(({ month, contracts, cells }) => [asMonth(month), contracts, ...cells.flatMap(cell =>
+          cell ? [cell.uncertain ? "Pendente" : cell.paid, cell.eligible, cell.percent] : [null, null, null],
         )]),
       }} />
     </div>

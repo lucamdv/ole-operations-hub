@@ -157,8 +157,8 @@ const CHART_METADATA: readonly Omit<AnalyticsCatalogItem, "category" | "category
   },
   {
     id: "cohorts",
-    title: "Coortes de aquisição",
-    description: "Segurados por mês do primeiro pagamento conciliado.",
+    title: "Retenção por cobertura paga",
+    description: "Contratações com cobertura paga a cada aniversário mensal.",
     chartType: "Matriz",
   },
   {
@@ -1730,10 +1730,10 @@ export function AnalyticsChartView({
         {aggregates.insuredRisk ? <InsuredRiskContent risk={aggregates.insuredRisk} referenceDate={aggregates.financialHealth.referenceDate} /> : <EmptyChart text="Risco de vínculo indisponível." />}
       </AnalyticsCard>;
     case "cohorts": {
-      const payments = aggregates.financialEvidence?.insuredPayments;
-      return <AnalyticsCard title="Coortes de aquisição" subtitle="Primeiro pagamento conciliado no histórico disponível."
+      const coverage = aggregates.financialEvidence?.paidCoverage;
+      return <AnalyticsCard title="Retenção por cobertura paga" subtitle="Coortes por início da primeira cobertura paga."
         actions={periodControl && <PeriodFilter period={periodControl} />}>
-        {payments ? <InsuredCohortsContent acquisitions={payments.acquisitions} referenceDate={aggregates.financialHealth.referenceDate} {...bounds} /> : <EmptyChart text="Coortes indisponíveis." />}
+        {coverage ? <InsuredCohortsContent coverage={coverage} {...bounds} /> : <EmptyChart text="Coortes indisponíveis." />}
       </AnalyticsCard>;
     }
     case "collection":

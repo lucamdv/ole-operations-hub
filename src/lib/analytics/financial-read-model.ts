@@ -1,3 +1,4 @@
+import { summarizePaidCoverage } from "./paid-coverage.server.ts";
 import {
   buildDocumentLineage,
   documentLineageId,
@@ -254,6 +255,52 @@ function coveringMonths(asOf: string) {
   );
 }
 
+// The portfolio snapshot may contain the latest invoice. Only the historical
+// 000000 can establish the original period and validate its own premium.
+function coverageEvidence(
+  endorsements: readonly EndorsementSource[],
+  byDocument: ReadonlyMap<string, readonly BillingSource[]>,
+  asOf: string,
+) {
+  const sources = [...endorsements];
+  const seen = new Set(endorsements.map(row => documentLineageId(row.numero_apolice, row.numero_endosso)));
+  // An orphan payment is incomplete evidence. It cannot borrow the current proposal.
+  for (const [id, rows] of byDocument) {
+    const [row] = rows;
+    if (row && !seen.has(id)) sources.push({ numero_apolice: row.numero_apolice,
+      numero_endosso: row.numero_endosso, proposta: null });
+  }
+  return sources.flatMap(({ numero_apolice: policy, numero_endosso, proposta }) => {
+    const id = documentLineageId(policy, numero_endosso);
+    if (!id) return [];
+    const original = id.endsWith(":000000");
+    const raw = object(proposta);
+    const cancellation = raw.endosso_C != null;
+    const envelope = cancellation ? object(raw.endosso_C) : object(raw.endosso_A);
+    const wrapper = object(cancellation ? envelope.proposta_endosso_C : envelope.proposta_endosso_A);
+    const proposal = original ? raw : object(wrapper.proposta ?? wrapper);
+    const target = field(wrapper.numero_endosso_cancelado ?? proposal.numero_endosso_cancelado);
+    const rows = byDocument.get(id) ?? [];
+    const [row] = rows;
+    const installment = singleInstallment(proposal);
+    const expected = installment && installmentPremium(proposal, installment);
+    const date = row?.data_quitacao ? fortalezaDateKey(row.data_quitacao) : null;
+    const observed = rows.some(item => statusKey(item.status_pagamento) === "total");
+    const paid = Boolean(row && rows.length === 1 && observed &&
+      statusKey(row.situacao_emissao) === "ativa" &&
+      date && date <= asOf && installment && installmentNumber(row.numero_parcela) === installment &&
+      typeof expected === "number" && usdCents(number(row.valor_total)) === expected);
+    return [{
+      id, policy, source: proposta, proposal, original, cancellation,
+      target: target ? documentLineageId(policy, target) : null,
+      replacement: wrapper.tipo_cancelamento === "SUBSTITUICAO", annulled: wrapper.tipo_cancelamento === "ANULACAO",
+      reason: field(wrapper.motivo_endosso),
+      description: field(wrapper.descricao_motivo_endosso) ?? "",
+      observed, paid,
+    }];
+  });
+}
+
 /** Lê os payloads existentes. O resultado é agregado e pode ser retornado ao navegador. */
 export function buildFinancialReadModel(
   policies: readonly PolicySource[],
@@ -305,6 +352,14 @@ export function buildFinancialReadModel(
     signals.push(signal);
   }
   const lineage = buildDocumentLineage(signals);
+  // An anulação addresses its structured target only. Reused text about
+  // another replacement must not revoke that other period's verified link.
+  const coverageLineage = buildDocumentLineage(signals.map(signal =>
+    signal.type === "C" && signal.cancellationType === "ANULACAO" &&
+    signal.cancelledDocumentNumber && documentLineageId(signal.policyNumber, signal.cancelledDocumentNumber)
+      ? { ...signal, description: null }
+      : signal,
+  ));
   const { cancelled } = lineage;
   const replacements = new Set(lineage.edges.map(({ successorId }) => successorId));
   const byDocument = new Map<string, BillingSource[]>();
@@ -560,6 +615,7 @@ export function buildFinancialReadModel(
     paymentTime: buildPaymentTimeSeries(
       paymentTimeSources(policies, endorsements, billing, records, reconciliation), asOf, options.onPaymentTimeEvidence,
     ),
+    paidCoverage: summarizePaidCoverage(coverageEvidence(endorsements, byDocument, asOf), coverageLineage, policyStatuses, asOf),
     insuredPayments: options.insuredByPolicy
       ? summarizeInsuredPayments(reconciliation, options.insuredByPolicy, asOf)
       : undefined,
