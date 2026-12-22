@@ -1,3 +1,4 @@
+import { originalEmission, documentEmission } from "@/lib/policies/emission-date";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
@@ -35,6 +36,7 @@ export interface PolicyDetail {
   proposta: JsonObject;
   updated_at: string;
   last_sync_at: string | null;
+  data_emissao: string | null;
   endorsements: Array<{
     id: string;
     numero_endosso: string;
@@ -307,7 +309,7 @@ export const getPolicyByNumero = createServerFn({ method: "GET" })
 
     const { data: endos, error: errE } = await supabaseAdmin
       .from("endorsements")
-      .select("id, numero_endosso, premio_liquido, ordem, proposta, created_at")
+      .select("id, numero_endosso, premio_liquido, ordem, proposta, created_at, data_emissao_original, data_emissao_documento")
       .eq("policy_id", row.id)
       .order("ordem", { ascending: true });
     if (errE) throw new Error(errE.message);
@@ -334,6 +336,7 @@ export const getPolicyByNumero = createServerFn({ method: "GET" })
       proposta: row.proposta ?? {},
       updated_at: row.updated_at,
       last_sync_at: lastSyncAt,
+      data_emissao: originalEmission(endos ?? []),
       endorsements: (
         (endos ?? []) as Array<{
           id: string;
@@ -372,7 +375,7 @@ export const getEndorsement = createServerFn({ method: "GET" })
     const policy = p as { id: string; numero_apolice: string };
     const { data: e, error } = await supabaseAdmin
       .from("endorsements")
-      .select("id, numero_endosso, premio_liquido, ordem, proposta, created_at")
+      .select("id, numero_endosso, premio_liquido, ordem, proposta, created_at, data_emissao_original, data_emissao_documento")
       .eq("policy_id", policy.id)
       .eq("numero_endosso", data.endosso)
       .maybeSingle();
@@ -390,6 +393,7 @@ export const getEndorsement = createServerFn({ method: "GET" })
     const pl = computePremioLiquido(row.proposta ?? {});
     return {
       numero_apolice: policy.numero_apolice,
+      data_emissao: documentEmission(e),
       id: row.id,
       numero_endosso: row.numero_endosso,
       premio_liquido: pl.valor,
@@ -401,6 +405,7 @@ export const getEndorsement = createServerFn({ method: "GET" })
   });
 
 export interface EndorsementDetail {
+  data_emissao: string | null;
   numero_apolice: string;
   id: string;
   numero_endosso: string;

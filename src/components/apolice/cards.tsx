@@ -1,3 +1,4 @@
+import { formatEmission } from "@/lib/policies/emission-date";
 import { ReactNode, useState } from "react";
 import { motion } from "framer-motion";
 import {
@@ -515,7 +516,7 @@ export function DatasCard({ datas }: { datas: DatasInfo }) {
     <div className="panel p-5 grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
       <Field label="Início da vigência" value={fmtDate(datas.inicioVigencia)} mono />
       <Field label="Fim da vigência" value={fmtDate(datas.fimVigencia)} mono />
-      <Field label="Data de emissão" value={fmtDate(datas.dataEmissao)} mono />
+      <Field label="Data de emissão" value={formatEmission(datas.dataEmissao)} mono />
       <Field label="Assinatura" value={fmtDate(datas.assinatura)} mono />
       <Field label="Conclusão subscrição" value={fmtDate(datas.conclusaoSubscricao)} mono />
       <Field label="Registro origem" value={fmtDate(datas.registroOrigem)} mono />
