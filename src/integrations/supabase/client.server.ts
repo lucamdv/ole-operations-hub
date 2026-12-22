@@ -157,3 +157,50 @@ export async function loadProductionAuditExclusionsSnapshot(snapshotAt?: string)
     await import("../../lib/audit/exclusions-snapshot.server.ts");
   return loadAuditExclusionsSnapshot(createAuditSourceReadAccess(rawAdmin()), snapshotAt);
 }
+
+
+/** Only the production analytics server can read the private month-end inputs. */
+export function receiptClosingAccess() {
+  const { schema, scope, environment } = getOperationalContext();
+  if (schema !== "public" || scope !== "production" || environment !== "production" ||
+      process.env.VERCEL_ENV !== "production") return null;
+  type CutDatabase = { public: {
+    Tables: Record<never, never>;
+    Views: Record<never, never>;
+    Functions: {
+      receipt_month_ends: { Args: Record<never, never>; Returns: Json };
+      frozen_receipt_estimates: { Args: Record<never, never>; Returns: Json };
+      freeze_receipt_estimate: {
+        Args: { p_day: string; p_total: number; p_renewals: number; p_members: Json };
+        Returns: boolean;
+      };
+    };
+  } };
+  const client = rawAdmin() as unknown as SupabaseClient<CutDatabase>;
+  type Initial = import("../../lib/analytics/receipt-forecast-store.server").InitialForecast;
+  type Cut = import("../../lib/analytics/month-end.server").MonthCut;
+  return {
+    async pending() {
+      const { data, error } = await client.rpc("receipt_month_ends").abortSignal(AbortSignal.timeout(5000));
+      if (error || !Array.isArray(data)) throw new Error("Cortes mensais indisponíveis");
+      return data as unknown as Cut[];
+    },
+    async frozen() {
+      const { data, error } = await client.rpc("frozen_receipt_estimates").abortSignal(AbortSignal.timeout(5000));
+      if (error || !Array.isArray(data)) {
+        console.error("[Analytics] Expectativas mensais indisponíveis", error?.code);
+        return [];
+      }
+      return data as unknown as Initial[];
+    },
+    async freeze(value: Initial) {
+      if (!value.population?.length || value.thresholdDays !== 10 || value.captureBasis !== "estimated_close")
+        throw new Error("Estimativa mensal inválida");
+      const { error } = await client.rpc("freeze_receipt_estimate", {
+        p_day: value.asOf, p_total: value.usdCents, p_renewals: value.estimatedUsdCents,
+        p_members: value.population.map(member => ({ ...member })),
+      }).abortSignal(AbortSignal.timeout(5000));
+      if (error) throw new Error("Falha ao congelar a expectativa mensal");
+    },
+  };
+}

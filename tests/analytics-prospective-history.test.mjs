@@ -91,3 +91,36 @@ test("lacuna ou identidade contraditória impede afirmar churn ou recuperação"
   const changed = event("a", "CANCELADA", "2026-10-01", { subject: "v1:other" });
   assert.deepEqual(summarizeProspectiveTransitions([at, changed]), { covered: 0, unresolved: 2, cohorts: [] });
 });
+
+
+test("estimated month end crosses years without becoming a certified forecast", async () => {
+  const { estimateMonthEnd } = await import("../src/lib/analytics/month-end.server.ts");
+  const { compareReceiptForecastMonths } = await import("../src/lib/analytics/receipt-forecast-store.server.ts");
+  const numero_apolice = "100000000000000000000000000000";
+  const payments = { parcelas: [{ numero_parcela: "1", composicao_premio_parcela: [
+    { moeda_premio: "USD", valor_premio: 42 },
+  ] }] };
+  const cut = { as_of: "2026-12-31", captured_at: "2027-01-01T03:05:00Z",
+    documents: [{ numero_apolice, numero_endosso: "000000", kind: "O", payments }], billing: [] };
+  for (const [start, end] of [["2026-11-02", "2026-12-02"], ["2026-12-02", "2027-01-02"]]) {
+    const numero_endosso = String(cut.documents.length).padStart(6, "0");
+    cut.documents.push({ numero_apolice, numero_endosso, payments, kind: "A",
+      issued: start+"T10:00:00-03:00", description: `Fatura mensal [${start}] até [${end}]` });
+    cut.billing.push({ numero_apolice, numero_endosso, numero_parcela: "1", id: numero_endosso,
+      status_pagamento: "Total", situacao_emissao: "Ativa", data_vencimento: start,
+      data_quitacao: start+"T13:00:00Z", valor_total: 42 });
+  }
+  const result = estimateMonthEnd(cut, new Map());
+  assert.equal(result.month, "2027-01");
+  assert.equal(result.estimatedUsdCents, 4200);
+  assert.equal(result.usdCents, 4200);
+  assert.equal(result.status, "partial");
+  const evidence = { asOf: "2027-01-03", forecast: { months: [] }, receipts: { days: [], status: "complete" } };
+  const compare = (...values) => compareReceiptForecastMonths(evidence, values, 10, { requirePriorClose: true });
+  assert.equal(compare(result)[0].initial.captureBasis, "estimated_close");
+  assert.doesNotMatch(JSON.stringify(compare(result)), /renewal:/);
+  const certified = { ...result, status: "complete", estimatedUsdCents: 0, captureBasis: "prior_close" };
+  assert.equal(compare(certified, result)[0].initial.captureBasis, "prior_close");
+  assert.equal(compare(result, certified)[0].initial.captureBasis, "prior_close");
+  assert.equal(estimateMonthEnd({ ...cut, as_of: "2026-12-30" }, new Map()), null);
+});

@@ -63,7 +63,18 @@ export async function markSyncLeg(
         finished_at: now,
         duration_ms: Date.now() - new Date(r.created_at).getTime(),
       } as never)
-      .eq("id", runId);
+      .eq("id", runId)
+      .neq("status", "cancelled")
+      .select("id")
+      .maybeSingle();
+    if (!result.error && result.data && !failed && !recovering && process.env.VERCEL_ENV === "production") {
+      try {
+        const { freezePendingMonthEnds } = await import("@/lib/analytics/freeze-month-end.server");
+        await freezePendingMonthEnds(now);
+      } catch {
+        console.warn("[Analytics] Expectativa mensal pendente para a próxima sincronização.");
+      }
+    }
     if (!result.error && process.env.ANALYTICS_HISTORY_ENABLED === "1") {
       try {
         const { processProspectiveHistory } = await import("@/lib/analytics/prospective-history-worker.server");

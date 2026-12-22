@@ -559,6 +559,11 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
       threshold_days: financialHealth.thresholdDays,
     } : undefined;
     const initial = await receiptStore.readInitialReceiptForecasts();
+    if (operationalContext.scope === "production") {
+      const { receiptClosingAccess } = await import("@/integrations/supabase/client.server");
+      const access = receiptClosingAccess();
+      if (access) initial.push(...await access.frozen());
+    }
     const laterProposalsByPolicy = new Map<string, Record<string, unknown>[]>();
     for (const document of normalizedEmissions) {
       if (document.isPolicy || (document.type !== "A" && document.type !== "B")) continue;

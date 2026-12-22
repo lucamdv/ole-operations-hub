@@ -429,3 +429,66 @@ test("analytics prospective history on PostgreSQL 17", {
     await db.exec("ALTER TABLE homolog.analytics_history_jobs DROP CONSTRAINT synthetic_enqueue_failure");
   });
 });
+
+
+test("monthly cut uses Fortaleza midnight, prior versions and immutable retries", {
+  skip: !pgliteModule && !process.env.ENV_REQUIRE_DATABASE_TESTS,
+}, async (t) => {
+  const { PGlite } = await import(pathToFileURL(pgliteModule).href);
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`
+    create role anon; create role authenticated; create role service_role;
+    create schema cron;
+    create function cron.schedule(text,text,text) returns int language sql as 'select 1';
+    create table public.policy_sync_runs(id uuid, finished_at timestamptz, status text, emissoes_status text, cobrancas_status text, created_at timestamptz);
+    create table public.policy_sync_changes(entity_type text, action text, created_at timestamptz, numero_apolice text, before_data jsonb);
+    create table public.policies(numero_apolice text, proposta jsonb, created_at timestamptz, updated_at timestamptz);
+    create table public.endorsements(numero_apolice text, numero_endosso text, proposta jsonb, created_at timestamptz);
+    create table public.policy_billing(id uuid, numero_apolice text, created_at timestamptz, updated_at timestamptz, status_pagamento text);
+    insert into policy_sync_runs values(gen_random_uuid(),'2024-02-29 18:00Z','success','success','success');
+    insert into policies values('p','{"partes":"secret"}','2024-02-28','2024-02-28');
+    insert into endorsements values('p','000000','{}','2024-03-01 02:59Z'),('p','000001','{}','2024-03-01 03:00Z');
+    insert into policy_billing values(gen_random_uuid(),'p','2024-02-23','2024-03-05','Total');
+  `);
+  const sql = await readFile(new URL("20261222174848_receipt_month_end.sql", migrations), "utf8");
+  await db.exec(sql);
+  const close = (day) => db.query("select receipt_closing.capture($1::date) result", [day]);
+  await assert.rejects(close("2024-02-28"));
+  await assert.rejects(close("2099-12-31"));
+  await assert.rejects(close("2024-02-29"));
+  await db.exec(`insert into policy_sync_changes select 'parcela','atualizado','2024-03-05','p',
+    jsonb_build_object('id',id,'numero_apolice','p','numero_endosso','000000','status_pagamento','Aberta','updated_at','2024-02-25')
+    from policy_billing`);
+  await db.exec(`insert into policy_sync_changes values('parcela','atualizado','2024-03-04','p',
+    '{"created_at":"2024-02-03","id":"deleted"}')`);
+  await assert.rejects(close("2024-02-29"), /Missing historical installment/);
+  await db.exec("delete from policy_sync_changes where before_data->>'id'='deleted'");
+  assert.equal((await close("2024-02-29")).rows[0].result, true);
+  assert.equal((await close("2024-02-29")).rows[0].result, false);
+  const result = (await db.query("select * from receipt_closing.cuts")).rows[0];
+  assert.equal(result.documents.length, 1);
+  assert.equal(result.billing[0].status_pagamento, "Aberta");
+  assert.doesNotMatch(JSON.stringify(result), /secret/);
+  await db.exec(await readFile(new URL("20261222181158_freeze_receipt_estimates.sql", migrations), "utf8"));
+  const freeze = (amount, total = amount) => db.query(
+    "select public.freeze_receipt_estimate('2024-02-29', $1, $2, $3::jsonb) ok",
+    [total, total, JSON.stringify([{ key: "renewal:p:2024-03-20:monthly", date: "2024-03-20",
+      dueDate: "2024-03-20", usdCents: amount }])],
+  );
+  await db.exec("set role service_role");
+  await assert.rejects(freeze(100, 200));
+  assert.equal((await freeze(100)).rows[0].ok, true);
+  assert.equal((await freeze(300)).rows[0].ok, false);
+  assert.deepEqual((await db.query("select public.receipt_month_ends() pending")).rows[0].pending, []);
+  const [saved] = (await db.query("select public.frozen_receipt_estimates() saved")).rows[0].saved;
+  assert.equal(saved.usdCents, 100);
+  assert.equal(saved.month, "2024-03");
+  assert.equal(saved.population[0].usdCents, 100);
+  await assert.rejects(db.query("delete from receipt_closing.estimates"));
+  await db.exec("set role authenticated");
+  await assert.rejects(freeze(100));
+  await assert.rejects(db.query("select public.frozen_receipt_estimates()"));
+  await assert.rejects(db.query("select public.receipt_month_ends()"));
+  await assert.rejects(db.query("select * from receipt_closing.cuts"));
+});

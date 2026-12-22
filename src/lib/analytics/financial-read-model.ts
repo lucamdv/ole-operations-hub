@@ -696,6 +696,13 @@ export function buildFinancialReadModel(
       (row.classification === "regular" || row.classification === "risk"))
       .map((item) => [item.id, item]) : []);
   const closingPopulation: NonNullable<ReturnType<typeof receiptClosingPopulation>> = [];
+  if (options.captureClosingPopulation) {
+    for (const item of positions[1]!.forecast.items) {
+      if (item.kind === "renewal" && (item.classification === "regular" || item.classification === "risk")) {
+        closingPopulation.push({ key: item.id, dueDate: item.date, date: item.date, usdCents: item.amountUsdCents });
+      }
+    }
+  }
   const obligations: ForecastObligationEvidence[] = [];
   for (const obligation of reconciliation.obligations) {
     const { policyId, dueDate, payment, paymentStatus, terminated } = obligation;

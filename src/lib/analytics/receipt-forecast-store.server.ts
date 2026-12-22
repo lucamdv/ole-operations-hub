@@ -11,11 +11,11 @@ interface ForecastValue {
   estimatedUsdCents: number;
   status: ForecastStatus;
   thresholdDays: number;
-  captureBasis?: "prior_close" | "opening" | "late";
+  captureBasis?: "prior_close" | "estimated_close" | "opening" | "late";
   capturedAt?: string;
 }
 
-interface InitialForecast extends ForecastValue {
+export interface InitialForecast extends ForecastValue {
   month: string;
   population: ForecastMember[] | null;
 }
@@ -430,7 +430,10 @@ export function compareReceiptForecastMonths(
     const certified = value.captureBasis === "prior_close" && value.status === "complete" &&
       value.estimatedUsdCents === 0 && value.population && isCivilDate(value.asOf) &&
       Date.parse(`${value.month}-01`) - Date.parse(value.asOf) === 86_400_000;
-    if (certified || (!requirePriorClose && !value.captureBasis && !initialByMonth.has(value.month))) {
+    const estimate = value.captureBasis === "estimated_close" && value.status === "partial" &&
+      value.population?.length && isCivilDate(value.asOf) && !initialByMonth.has(value.month) &&
+      Date.parse(`${value.month}-01`) - Date.parse(value.asOf) === 86_400_000;
+    if (certified || estimate || (!requirePriorClose && !value.captureBasis && !initialByMonth.has(value.month))) {
       initialByMonth.set(value.month, { ...value, population: value.population ?? null });
     } else if (!referenceByMonth.has(value.month) && value.captureBasis !== "prior_close") {
       referenceByMonth.set(value.month, publicForecast(value));
