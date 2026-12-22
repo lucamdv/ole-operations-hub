@@ -166,7 +166,7 @@ function ApoliceDetail() {
           <DadosGeraisCard dados={t.dadosGerais} />
         </Section>
         <Section title="Vigência e emissão" subtitle="Datas contratuais e marcos do processo.">
-          <DatasCard datas={t.datas} />
+          <DatasCard datas={{ ...t.datas, dataEmissao: policy.data_emissao ?? t.datas.dataEmissao }} />
         </Section>
       </div>
 

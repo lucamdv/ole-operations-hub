@@ -223,7 +223,7 @@ function EndossoDetail() {
           <DadosGeraisCard dados={t.dadosGerais} />
         </Section>
         <Section title="Vigência e emissão" subtitle="Datas contratuais e marcos deste documento.">
-          <DatasCard datas={t.datas} />
+          <DatasCard datas={{ ...t.datas, dataEmissao: endo.data_emissao ?? t.datas.dataEmissao }} />
         </Section>
       </div>
 
