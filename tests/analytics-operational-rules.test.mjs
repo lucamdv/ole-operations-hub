@@ -491,14 +491,16 @@ test("29 Repasses Excelsior preserva o gráfico, as fontes, as regras e o pipeli
   const paths = [
     "src/lib/analytics/paid-active.ts",
     "src/lib/analytics/repasse-rules.ts",
-    "src/lib/repasse-map",
-    "src/lib/repasse-map.functions.ts",
     "src/styles.css",
   ];
-  // Digests do baseline 652bae8, com o fim de linha normalizado para a CI.
+  // Gráfico e estilos do baseline 652bae8, independentes do gerador de mapas.
   assert.equal(
     sourceDigest(paths),
-    "649fb39d6735a77a4cc490a0de61da8b46143cd70356263b01073e706243d354",
+    "ea3642cd865fcea266c2a8b2bd302e6b3b9c49fd692ece8be77c6df5fc7505c8",
+  );
+  assert.equal(
+    sourceDigest(["src/lib/repasse-map", "src/lib/repasse-map.functions.ts"]),
+    "106302cf4ee1ccc68664816ed208e6a9569d6709704ff363acc5beabd55032fa",
   );
   for (const [file, start, end, expected] of [
     [
@@ -675,3 +677,4 @@ test("funil documental preserva registros e identifica parcelas vedadas pela sit
     0,
   );
 });
+

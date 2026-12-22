@@ -116,6 +116,7 @@ const SpreadsheetRow = memo(function SpreadsheetRow({
                 event.currentTarget.value,
               );
               if (next !== item.value) onCellChange(sheet.id, rowIndex, columnIndex, next);
+              else event.currentTarget.value = formatRepasseCell(sheet, rowIndex, columnIndex);
             }}
             className={cn(
               "h-full w-full bg-transparent px-2 font-mono text-[11px] text-slate-800 outline-none transition focus:bg-blue-50 focus:ring-2 focus:ring-inset focus:ring-blue-500 dark:text-slate-100 dark:focus:bg-blue-950/50",

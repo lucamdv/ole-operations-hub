@@ -318,6 +318,8 @@ test("capa preserva centavos em valores e fórmulas, e percentual é exibido com
   const exported = new ExcelJS.Workbook();
   await exported.xlsx.load(await createRepasseXlsx(model));
   assert.equal(exported.getWorksheet("Capa_Resumo").getCell("C7").value.result, 123.46);
+  assert.ok(summary.rows[7][2].value < 0);
+  assert.equal(exported.getWorksheet("Capa_Resumo").getCell("C8").value.result, summary.rows[7][2].value);
   assert.equal(exported.getWorksheet("Analitico_Dados_Corretores").getCell("K3").numFmt, "0%");
 });
 
@@ -398,4 +400,87 @@ test("edição estrutural remove documento de ambas as abas e atualiza a capa", 
     exported.getWorksheet("Analitico_Dados_Corretores").getCell("K4").value.formula,
     'IF(H4=0,"",J4/H4)',
   );
+});
+
+
+const base = "123456789012345678901234";
+const seq = (n) => String(n).padStart(6, "0");
+const doc = (n) => base + seq(n);
+const paid = (n, date, extra = {}) => ({
+  numero_apolice: doc(0), numero_endosso: seq(n), numero_parcela: "1",
+  data_quitacao: date, data_vencimento: "2026-01-05", valor_total: 64,
+  status_pagamento: "Total", situacao_emissao: "Ativa", ...extra,
+});
+function coverage(start = "2026-01-05", end = "2026-02-05") {
+  return { itens: [{ coberturas: [{ datas: {
+    inicio_vigencia_cobertura: start, fim_vigencia_cobertura: end,
+  } }] }] };
+}
+function documents(reason = "AJUSTE", target = 0, body = coverage()) {
+  const issue = { data_emissao: "2026-02-01" };
+  return new Map([
+    [doc(0), coverage()],
+    [doc(1), { endosso_C: { ...issue, proposta_endosso_C: {
+      tipo_cancelamento: "SUBSTITUICAO", numero_endosso_cancelado: seq(target), motivo_endosso: reason,
+    } } }],
+    [doc(2), { endosso_A: { ...issue, proposta_endosso_A: {
+      motivo_endosso: reason, proposta: body,
+    } } }],
+  ]);
+}
+const reconcile = async (...args) =>
+  (await import("../src/lib/repasse-map/replacements.ts")).reconcileRepasseReplacements(...args);
+
+test("transferência no mesmo mapa conserva a primeira quitação e uma única contribuição à capa", async () => {
+  const first = paid(0, "2026-02-01");
+  const next = paid(2, "2026-02-02");
+  const merged = mergeRepasseBillingItems([next], [first, next]).merged;
+  const result = await reconcile(merged, [], documents());
+  assert.deepEqual(result.items, [first]);
+  assert.equal(result.excluded.length, 1);
+  const wb = buildRepasseWorkbook(result.items.map(item => repasseSourceRow(item, null)),
+    { start: "2026-02-01", end: "2026-02-28" });
+  assert.equal(summaryPreview(wb).premioTotalPago, 64);
+});
+
+test("quitação anterior ao recorte não reaparece no mês da resilição", async () => {
+  const before = paid(0, "2026-01-10");
+  const after = paid(2, "2026-02-02");
+  const docs = documents("RESILICAO", 0, coverage("2026-01-05", "2026-02-01"));
+  assert.deepEqual((await reconcile([after], [before], docs)).items, []);
+  assert.deepEqual((await reconcile([before], [], docs)).items, [before]);
+});
+
+test("não elimina outra parcela, reembolso, cobrança independente ou vínculo ambíguo", async () => {
+  const first = paid(0, "2026-01-06");
+  for (const extra of [{ valor_total: -64 }, { valor_total: 61 }, { numero_parcela: "2" },
+    { tipo_movimento: "Estorno" }, { data_vencimento: "2026-01-09" }, { status_pagamento: "Parcial" }]) {
+    const row = paid(2, "2026-02-02", extra);
+    assert.deepEqual((await reconcile([row], [first], documents())).items, [row]);
+  }
+  const row = paid(2, "2026-02-02");
+  for (const before of [
+    { ...first, data_quitacao: "2026-02-02" },
+    { ...first, payment_id: 0 },
+    { ...first, valor_total: null, valor_emitido: 64 },
+    { ...first, status_pagamento: "Aberta" },
+  ]) {
+    const next = { ...row, payment_id: 42 };
+    assert.deepEqual((await reconcile([next], [before], documents())).items, [next]);
+  }
+  const uncertain = await reconcile([row], [first], documents("AJUSTE", 0, coverage("2026-01-09")));
+  assert.deepEqual(uncertain.items, [row]);
+  assert.equal(uncertain.review.length, 1);
+  assert.deepEqual((await reconcile([row], [first], new Map())).items, [row]);
+  assert.deepEqual((await reconcile([row], [], documents())).items, [row]);
+});
+
+test("grade contábil preserva sinal, centavos, edição e valores de exportação", () => {
+  const sheet = buildRepasseWorkbook([], { start: "2026-01-01", end: "2026-01-31" }).sheets[0];
+  sheet.rows[7][2].value = -1234.5;
+  assert.equal(formatRepasseCell(sheet, 7, 2), "(1234,50)");
+  assert.equal(coerceRepasseEditedCell(sheet, 7, 2, "(1.234,50)"), -1234.5);
+  assert.equal(coerceRepasseEditedCell(sheet, 7, 2, "-1234,50"), -1234.5);
+  assert.equal(formatRepasseCell(sheet, 7, 2, false), "-1234,50");
+  assert.equal(sheet.rows[7][2].value, -1234.5);
 });

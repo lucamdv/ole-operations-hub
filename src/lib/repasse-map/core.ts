@@ -969,7 +969,7 @@ export function editRepasseStructure(
   return recalculateRepasseWorkbook(copy, false);
 }
 
-export function formatRepasseCell(sheet: RepasseSheet, rowIndex: number, columnIndex: number) {
+export function formatRepasseCell(sheet: RepasseSheet, rowIndex: number, columnIndex: number, accounting = true) {
   const value = sheet.rows[rowIndex]?.[columnIndex]?.value;
   if (value === null || value === undefined) return "";
   if (typeof value !== "number") return value;
@@ -980,8 +980,15 @@ export function formatRepasseCell(sheet: RepasseSheet, rowIndex: number, columnI
   ) {
     return `${Math.round(value * 100)}%`;
   }
-  if (sheet.id === "summary" && columnIndex === 2 && SUMMARY_MONEY_ROWS.has(rowIndex)) {
-    return value.toFixed(2).replace(".", ",");
+  const summary = sheet.id === "summary" && columnIndex === 2 && SUMMARY_MONEY_ROWS.has(rowIndex);
+  const amount = summary || ((sheet.id === "analytic" || sheet.id === "brokerAnalytic") &&
+    rowIndex >= 2 && [7, 8, 9].includes(columnIndex));
+  if (accounting && amount && value < 0) {
+    const absolute = Math.abs(value);
+    return `(${(summary ? absolute.toFixed(2) : String(absolute)).replace(".", ",")})`;
+  }
+  if (summary) {
+    return (value === 0 ? 0 : value).toFixed(2).replace(".", ",");
   }
   return String(value).replace(".", ",");
 }
@@ -1007,7 +1014,8 @@ export function coerceRepasseEditedCell(
       [7, 8, 9].includes(columnIndex)) ||
     (sheet.id === "summary" && columnIndex === 2 && SUMMARY_MONEY_ROWS.has(rowIndex))
   ) {
-    return numericValue(input) ?? input;
+    const wrapped = /^\(\s*([0-9.,]+)\s*\)$/.exec(input.trim());
+    return numericValue(wrapped ? "-" + wrapped[1] : input) ?? input;
   }
   return coerceEditedCell(input, sheet.rows[rowIndex]?.[columnIndex]?.value ?? null);
 }
