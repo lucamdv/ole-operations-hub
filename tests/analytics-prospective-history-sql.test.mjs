@@ -470,7 +470,25 @@ test("monthly cut uses Fortaleza midnight, prior versions and immutable retries"
   assert.equal(result.documents.length, 1);
   assert.equal(result.billing[0].status_pagamento, "Aberta");
   assert.doesNotMatch(JSON.stringify(result), /secret/);
+  await db.exec(await readFile(new URL("20261222181158_freeze_receipt_estimates.sql", migrations), "utf8"));
+  const freeze = (amount, total = amount) => db.query(
+    "select public.freeze_receipt_estimate('2024-02-29', $1, $2, $3::jsonb) ok",
+    [total, total, JSON.stringify([{ key: "renewal:p:2024-03-20:monthly", date: "2024-03-20",
+      dueDate: "2024-03-20", usdCents: amount }])],
+  );
+  await db.exec("set role service_role");
+  await assert.rejects(freeze(100, 200));
+  assert.equal((await freeze(100)).rows[0].ok, true);
+  assert.equal((await freeze(300)).rows[0].ok, false);
+  assert.deepEqual((await db.query("select public.receipt_month_ends() pending")).rows[0].pending, []);
+  const [saved] = (await db.query("select public.frozen_receipt_estimates() saved")).rows[0].saved;
+  assert.equal(saved.usdCents, 100);
+  assert.equal(saved.month, "2024-03");
+  assert.equal(saved.population[0].usdCents, 100);
+  await assert.rejects(db.query("delete from receipt_closing.estimates"));
   await db.exec("set role authenticated");
+  await assert.rejects(freeze(100));
+  await assert.rejects(db.query("select public.frozen_receipt_estimates()"));
   await assert.rejects(db.query("select public.receipt_month_ends()"));
   await assert.rejects(db.query("select * from receipt_closing.cuts"));
 });
