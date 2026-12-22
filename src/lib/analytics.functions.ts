@@ -559,6 +559,20 @@ export const loadAnalyticsAggregates = createServerOnlyFn(
       threshold_days: financialHealth.thresholdDays,
     } : undefined;
     const initial = await receiptStore.readInitialReceiptForecasts();
+    if (operationalContext.scope === "production") {
+      const [{ readReceiptMonthEnds }, { estimateMonthEnd }] = await Promise.all([
+        import("@/integrations/supabase/client.server"),
+        import("@/lib/analytics/month-end.server"),
+      ]);
+      for (const cut of await readReceiptMonthEnds()) {
+        try {
+          const estimate = estimateMonthEnd(cut, approvedPredecessors);
+          if (estimate) initial.push(estimate);
+        } catch {
+          console.error("[Analytics] Fechamento mensal inválido", cut.as_of);
+        }
+      }
+    }
     const laterProposalsByPolicy = new Map<string, Record<string, unknown>[]>();
     for (const document of normalizedEmissions) {
       if (document.isPolicy || (document.type !== "A" && document.type !== "B")) continue;

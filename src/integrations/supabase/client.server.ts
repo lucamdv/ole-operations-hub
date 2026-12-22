@@ -157,3 +157,23 @@ export async function loadProductionAuditExclusionsSnapshot(snapshotAt?: string)
     await import("../../lib/audit/exclusions-snapshot.server.ts");
   return loadAuditExclusionsSnapshot(createAuditSourceReadAccess(rawAdmin()), snapshotAt);
 }
+
+
+/** Only the production analytics server can read the private month-end inputs. */
+export async function readReceiptMonthEnds() {
+  const { schema, scope, environment } = getOperationalContext();
+  if (schema !== "public" || scope !== "production" || environment !== "production" ||
+      process.env.VERCEL_ENV !== "production") return [];
+  type CutDatabase = { public: {
+    Tables: Record<never, never>;
+    Views: Record<never, never>;
+    Functions: { receipt_month_ends: { Args: Record<never, never>; Returns: Json } };
+  } };
+  const client = rawAdmin() as unknown as SupabaseClient<CutDatabase>;
+  const { data, error } = await client.rpc("receipt_month_ends").abortSignal(AbortSignal.timeout(5000));
+  if (error || !Array.isArray(data)) {
+    console.error("[Analytics] Posições mensais indisponíveis", error?.code);
+    return [];
+  }
+  return data as unknown as import("../../lib/analytics/month-end.server").MonthCut[];
+}

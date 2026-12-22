@@ -286,6 +286,9 @@ export function ReceiptComparisonPanel({
           ? "Sem posição certificada no fechamento do mês anterior."
           : "Sem expectativa registrada para o mês."}
         {row.referenceCapture && ` ${forecastCaptureLabel(row.referenceCapture)} disponível como referência.`}
+        {initial?.captureBasis === "estimated_close" && (
+          <> A expectativa inclui {money(initial.usdCents - initial.estimatedUsdCents)} em cobranças emitidas e {money(initial.estimatedUsdCents)} em renovações estimadas.</>
+        )}
         {initial?.capturedAt && (
           <> Registro em <time dateTime={initial.capturedAt}>{captureDay.format(new Date(initial.capturedAt))}</time>.</>
         )}

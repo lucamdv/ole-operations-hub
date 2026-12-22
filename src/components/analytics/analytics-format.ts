@@ -14,6 +14,7 @@ export function forecastCaptureLabel({ asOf, captureBasis }: { asOf: string; cap
   const date = analyticsDate(asOf);
   switch (captureBasis) {
     case "prior_close": return `Fechamento anterior, ${date}`;
+    case "estimated_close": return `Estimativa parcial com base na posição de ${date}`;
     case "opening": return `Abertura do mês, ${date}`;
     case "late": return `Captura tardia, ${date}`;
     default: return `Posição de ${date}`;
