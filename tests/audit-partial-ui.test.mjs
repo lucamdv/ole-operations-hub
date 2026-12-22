@@ -142,3 +142,20 @@ test("exported PDF discloses partial coverage instead of a full approval rate", 
   assert.match(text, /Ignoradas/);
   assert.doesNotMatch(text, /100\.0%/);
 });
+
+
+test("compact audit coverage preserves counts and partial warnings without a second panel", () => {
+  const render = (run) => renderToStaticMarkup(
+    React.createElement(AuditCoverageNotice, { run, compact: true }),
+  );
+  const complete = render(fullyOutOfScope);
+  assert.match(complete, /Dispensadas por exceção integral/);
+  assert.doesNotMatch(complete, /bg-surface-2/);
+  const partial = render({ total_processado: 2, raw: {
+    resumo: { total_candidatas: 3, total_excluidas: 0, total_ignoradas: 1 },
+    apolices_ignoradas: [{ apolice: "fixture", motivo: "Sem dados" }],
+  } });
+  assert.match(partial, /role="status"/);
+  assert.match(partial, /Sem dados/);
+  assert.doesNotMatch(partial, /<h2/);
+});

@@ -161,3 +161,16 @@ test("a miniatura do TMP reaproveita a série disponível e preserva os interval
   assert.doesNotMatch(path, /d="[^"]+L/);
   assert.doesNotMatch(html, /Prévia ilustrativa/);
 });
+
+
+test("coorte inicia em contratos cobertos e distingue zero, pendência e futuro", () => {
+  const paidCoverage = {
+    asOf: "2026-04-15",
+    buckets: [{
+      date: "2026-01-01", frequency: "monthly", contracts: 4,
+      paid: [4, 3, 0, 0], uncertain: [0, 0, 0, 1],
+    }],
+  };
+  const html = render("cohorts", { financialEvidence: { paidCoverage } });
+  assert.match(html, /<span>4<\/span><span>3<\/span><span>0<\/span><span>–<\/span><span><\/span>/);
+});

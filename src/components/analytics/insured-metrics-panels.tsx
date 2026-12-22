@@ -168,18 +168,28 @@ export function InsuredCohortsContent({ coverage, from, to }: {
   coverage: PaidCoverage; from: string | null; to: string | null;
 }) {
   const [frequency, setFrequency] = useState<Frequency | "all">("all");
+  const [display, setDisplay] = useState<"absolute" | "percent">("absolute");
   const offsets = Array.from({ length: 12 }, (_, i) => `M${i}`);
   const rows = coverageMatrix(coverage, frequency, from, to);
   const percent = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
   return (
     <div className="space-y-3">
-      <div role="group" aria-label="Periodicidade inicial" className="flex flex-wrap items-center gap-1 text-xs">
-        <span className="mr-1 text-muted-foreground">Periodicidade</span>
-        {(["all", "monthly", "annual"] as const).map(key => (
-          <button key={key} type="button" aria-pressed={frequency === key}
-            className="min-h-10 rounded-md px-3 font-medium hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-            onClick={() => setFrequency(key)}>{frequencies[key]}</button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div role="group" aria-label="Periodicidade inicial" className="flex flex-wrap items-center gap-1 text-xs">
+          <span className="mr-1 text-muted-foreground">Periodicidade</span>
+          {(["all", "monthly", "annual"] as const).map(key => (
+            <button key={key} type="button" aria-pressed={frequency === key}
+              className="min-h-10 rounded-md px-3 font-medium hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+              onClick={() => setFrequency(key)}>{frequencies[key]}</button>
+          ))}
+        </div>
+        <div role="group" aria-label="Exibição da coorte" className="flex flex-wrap items-center gap-1 text-xs">
+          {(["absolute", "percent"] as const).map(key => (
+            <button key={key} type="button" aria-pressed={display === key}
+              className="min-h-10 rounded-md px-3 font-medium hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+              onClick={() => setDisplay(key)}>{key === "absolute" ? "Valor absoluto" : "Percentual"}</button>
+          ))}
+        </div>
       </div>
       {rows.length ? (
         <div role="region" aria-label="Retenção por cobertura paga" tabIndex={0} className="relative min-w-0 max-w-full overflow-x-auto overscroll-x-contain rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -202,8 +212,10 @@ export function InsuredCohortsContent({ coverage, from, to }: {
                       {cell?.uncertain ? (
                         <span title={`${cell.uncertain} com evidência incompleta`}>Pendente</span>
                       ) : cell && (
-                        <span className={cell.paid ? "inline-block rounded bg-primary/10 px-1.5 py-0.5 font-medium text-foreground" : undefined}>
-                          {formatInt(cell.paid)}/{formatInt(cell.eligible)} · {percent.format(cell.percent!)}%
+                        <span title={`${formatInt(cell.paid)} de ${formatInt(cell.eligible)} contratos elegíveis`}
+                          className={cell.paid ? "inline-block rounded bg-primary/10 px-1.5 py-0.5 font-medium text-foreground" : undefined}>
+                          {display === "absolute" ? formatInt(cell.paid) : percent.format(cell.percent!) + "%"}
+                          <span className="sr-only"> de {formatInt(cell.eligible)} contratos elegíveis</span>
                         </span>
                       )}
                     </td>
@@ -214,7 +226,7 @@ export function InsuredCohortsContent({ coverage, from, to }: {
           </table>
         </div>
       ) : <p className={hint}>Nenhuma contratação com cobertura inicial paga neste recorte.</p>}
-      <p className={hint}>M0 é o início da primeira cobertura paga. Cada célula mostra contratos cobertos entre os que já chegaram ao aniversário mensal. Aniversários futuros ficam em branco. “Pendente” indica evidência incompleta.</p>
+      <p className={hint}>M0 é o início da primeira cobertura paga. Cada célula mostra {display === "absolute" ? "o número" : "o percentual"} de contratos cobertos entre os que já chegaram ao aniversário mensal. Aniversários futuros ficam em branco. “Pendente” indica evidência incompleta.</p>
       <details className={hint}>
         <summary className="flex min-h-11 cursor-pointer items-center font-medium focus-visible:ring-2 focus-visible:ring-ring">Como é calculado</summary>
         <p>Cada nova apólice inicia uma contratação, inclusive para o mesmo CPF. Substituições preservam a origem. O aniversário usa o dia inicial ou o último dia do mês quando ele for mais curto. Uma anuidade quitada conta enquanto houver cobertura. O encerramento efetivo interrompe a retenção.</p>

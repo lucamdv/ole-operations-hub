@@ -163,7 +163,7 @@ function AuditOverview({
 
   return (
     <>
-      <AuditCoverageNotice run={latest.run} />
+      {!preferences.auditSummary && coverage.partial && <AuditCoverageNotice run={latest.run} />}
       {preferences.auditSummary && (
         <section
           className={cn(
@@ -241,7 +241,8 @@ function AuditOverview({
             </div>
           </div>
 
-          <div className="relative mt-7 grid gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-3">
+          <AuditCoverageNotice run={latest.run} compact />
+          <div className="relative mt-4 grid gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-3">
             <Signal
               label="Críticas"
               value={severity.erros}

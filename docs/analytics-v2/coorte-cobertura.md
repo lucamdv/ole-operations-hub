@@ -13,3 +13,9 @@ M0 a M11 usam o dia inicial, limitado ao último dia do mês alvo e recalculado 
 ## Verificação
 
 Os testes em `tests/analytics-paid-coverage.test.mjs` percorrem a leitura financeira com dados sintéticos. O painel isolado foi verificado no Chromium a 390 e 1100 px, com seleção de periodicidade, rolagem da matriz, células futuras e conferência da tabela de exportação. A miniatura considera todas as periodicidades. Os testes de regressão cobrem a divergência entre retrato e original, vencimento repetido, anulação, troca de beneficiário e vínculos conflitantes.
+
+## Exibição da matriz e da miniatura
+
+A matriz abre em valor absoluto de contratos cobertos. O percentual usa somente o denominador elegível em cada aniversário. A escolha é independente do filtro de periodicidade. A miniatura usa o valor absoluto. A exportação conserva as três medidas por mês para conferência.
+
+Verificação com dados sintéticos em Chromium a 390 e 1100 px, alternando unidade e periodicidade e conferindo a exportação. Na Visão Geral, a cobertura foi integrada ao resultado em formato compacto. Se o resumo estiver oculto, a advertência de cobertura parcial continua visível. Os testes de auditoria verificam contadores, dispensas e motivos de falha. Os módulos de evolução e previsão continuam dependendo de posições históricas do próprio ambiente.
