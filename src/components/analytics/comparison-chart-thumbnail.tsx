@@ -624,7 +624,7 @@ function CohortPreview({ aggregates }: Pick<Props, "aggregates">) {
           <strong>{count(contracts)}</strong>
           {cells.slice(0, periods).map((cell, index) => (
             <span key={index}>
-              {cell ? cell.percent === null ? "–" : percent.format(cell.percent) + "%" : ""}</span>
+              {cell ? cell.percent === null ? "–" : count(cell.paid) : ""}</span>
           ))}
         </span>
       ))}
