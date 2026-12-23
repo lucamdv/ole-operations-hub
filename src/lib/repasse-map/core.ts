@@ -574,8 +574,19 @@ function round(value: number) {
   return (Math.sign(value) * Math.round((Math.abs(value) + Number.EPSILON) * 100)) / 100;
 }
 
+// ROUND do Excel afasta meios centavos de zero. Compensa o erro binário
+// de produtos como 24,90 × 35% sem alterar a série histórica de Analytics.
+function roundMapMoney(value: number) {
+  const cents = Math.abs(value) * 100;
+  return Math.sign(value) * Math.round(cents + cents * Number.EPSILON * 2) / 100;
+}
+
+function computeMapRepasse(paid: number, brokerage: number) {
+  return computeRepasse(paid, brokerage, roundMapMoney);
+}
+
 function exactSummary(paid: number, brokerage: number) {
-  const summary = computeRepasse(paid, brokerage);
+  const summary = computeMapRepasse(paid, brokerage);
   return {
     paid: summary.premioTotalPago,
     iof: summary.iof,
@@ -969,7 +980,7 @@ export function editRepasseStructure(
   return recalculateRepasseWorkbook(copy, false);
 }
 
-export function formatRepasseCell(sheet: RepasseSheet, rowIndex: number, columnIndex: number) {
+export function formatRepasseCell(sheet: RepasseSheet, rowIndex: number, columnIndex: number, accounting = true) {
   const value = sheet.rows[rowIndex]?.[columnIndex]?.value;
   if (value === null || value === undefined) return "";
   if (typeof value !== "number") return value;
@@ -980,8 +991,15 @@ export function formatRepasseCell(sheet: RepasseSheet, rowIndex: number, columnI
   ) {
     return `${Math.round(value * 100)}%`;
   }
-  if (sheet.id === "summary" && columnIndex === 2 && SUMMARY_MONEY_ROWS.has(rowIndex)) {
-    return value.toFixed(2).replace(".", ",");
+  const summary = sheet.id === "summary" && columnIndex === 2 && SUMMARY_MONEY_ROWS.has(rowIndex);
+  const amount = summary || ((sheet.id === "analytic" || sheet.id === "brokerAnalytic") &&
+    rowIndex >= 2 && [7, 8, 9].includes(columnIndex));
+  if (accounting && amount && value < 0) {
+    const absolute = Math.abs(value);
+    return `(${(summary ? absolute.toFixed(2) : String(absolute)).replace(".", ",")})`;
+  }
+  if (summary) {
+    return (value === 0 ? 0 : value).toFixed(2).replace(".", ",");
   }
   return String(value).replace(".", ",");
 }
@@ -1007,7 +1025,8 @@ export function coerceRepasseEditedCell(
       [7, 8, 9].includes(columnIndex)) ||
     (sheet.id === "summary" && columnIndex === 2 && SUMMARY_MONEY_ROWS.has(rowIndex))
   ) {
-    return numericValue(input) ?? input;
+    const wrapped = /^\(\s*([0-9.,]+)\s*\)$/.exec(input.trim());
+    return numericValue(wrapped ? "-" + wrapped[1] : input) ?? input;
   }
   return coerceEditedCell(input, sheet.rows[rowIndex]?.[columnIndex]?.value ?? null);
 }
@@ -1028,7 +1047,7 @@ export function summaryPreview(workbook: RepasseWorkbook) {
   const analyticSheets = workbook.sheets.filter(
     (sheet) => sheet.id === "analytic" || sheet.id === "brokerAnalytic",
   );
-  if (analyticSheets.length === 0) return computeRepasse(0, 0);
+  if (analyticSheets.length === 0) return computeMapRepasse(0, 0);
   let paid = 0;
   let brokerage = 0;
   for (const analytic of analyticSheets) {
@@ -1037,7 +1056,7 @@ export function summaryPreview(workbook: RepasseWorkbook) {
       if (analytic.id === "brokerAnalytic") brokerage += numericCell(analytic, row, 9);
     }
   }
-  const calculated = computeRepasse(paid, brokerage);
+  const calculated = computeMapRepasse(paid, brokerage);
   return summary
     ? {
         ...calculated,

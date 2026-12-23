@@ -54,11 +54,12 @@ function previousMonthPeriod() {
 }
 
 function money(value: number) {
-  return new Intl.NumberFormat("pt-BR", {
+  const amount = new Intl.NumberFormat("pt-BR", {
     style: "currency",
     currency: "USD",
     minimumFractionDigits: 2,
-  }).format(value);
+  }).format(Math.abs(value));
+  return value < 0 ? `(${amount})` : amount;
 }
 
 function RepasseMapPage() {
@@ -316,6 +317,27 @@ function RepasseMapPage() {
             </div>
           </div>
 
+          {result.replacements.review.length > 0 && (
+            <details open className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs">
+              <summary className="cursor-pointer font-medium">
+                Conferir antes de exportar · {result.replacements.review.length} parcela(s) mantida(s) sem confirmação de transferência
+              </summary>
+              <ul className="mt-2 space-y-1 break-words font-mono">
+                {result.replacements.review.map((entry, i) => <li key={i}>{entry}</li>)}
+              </ul>
+            </details>
+          )}
+          {result.replacements.excluded.length > 0 && (
+            <details className="rounded-xl border border-border bg-surface p-3 text-xs">
+              <summary className="cursor-pointer font-medium">
+                Possíveis transferências por substituição · {result.replacements.excluded.length} parcela(s) excluída(s)
+              </summary>
+              <p className="mt-2">A primeira quitação permanece no período original. Confira os vínculos inferidos na geração do mapa.</p>
+              <ul className="mt-2 space-y-1 break-words font-mono">
+                {result.replacements.excluded.map((entry, i) => <li key={i}>{entry}</li>)}
+              </ul>
+            </details>
+          )}
           {result.warnings.length > 0 ? (
             <div className="flex items-start gap-2 rounded-xl border border-warning/30 bg-warning/10 p-3 text-[11.5px] text-muted-foreground">
               <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" />

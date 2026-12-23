@@ -40,6 +40,7 @@ export interface RepasseGenerationResult {
   workbook: RepasseWorkbook;
   stats: RepasseGenerationStats;
   warnings: string[];
+  replacements: { excluded: string[]; review: string[] };
 }
 
 export interface RepasseXlsxExport {

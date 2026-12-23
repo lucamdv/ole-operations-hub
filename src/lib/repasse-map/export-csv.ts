@@ -18,7 +18,7 @@ export function exportRepasseSheetCsv(sheet: RepasseSheet, period: { start: stri
   const content = sheet.rows
     .map((row, rowIndex) =>
       row
-        .map((_, columnIndex) => csvValue(formatRepasseCell(sheet, rowIndex, columnIndex)))
+        .map((_, columnIndex) => csvValue(formatRepasseCell(sheet, rowIndex, columnIndex, false)))
         .join(";"),
     )
     .join("\r\n");

@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { reconcileRepasseReplacements } from "@/lib/repasse-map/replacements";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { normalizeBillingAmount, type JsonRecord } from "@/lib/excelsior/motor-sync.core";
@@ -145,15 +146,22 @@ export const generateRepasseMap = createServerFn({ method: "POST" })
     const filtered = filterEligibleBillingItems(billingResponse, data.start, data.end);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const bounds = fortalezaPeriodBounds(data.start, data.end);
-    const { data: databaseRows, error: databaseError } = await supabaseAdmin
-      .from("policy_billing")
-      .select(
-        "numero_apolice, numero_endosso, numero_parcela, id_parcela_seguradora, numero_proposta, status_pagamento, situacao_emissao, data_quitacao, data_vencimento, valor_total",
-      )
-      .eq("status_pagamento", "Total")
-      .gte("data_quitacao", bounds.start)
-      .lt("data_quitacao", bounds.endExclusive);
-    if (databaseError) throw databaseError;
+    const billingFields = "numero_apolice, numero_endosso, numero_parcela, id_parcela_seguradora, numero_proposta, status_pagamento, situacao_emissao, data_quitacao, data_vencimento, valor_total";
+    const pageSize = 250;
+    async function readPaid(priorPolicies?: string[]) {
+      const rows: JsonRecord[] = [];
+      for (let offset = 0; ; offset += pageSize) {
+        const query = supabaseAdmin.from("policy_billing").select(billingFields)
+          .eq("status_pagamento", "Total").order("id").range(offset, offset + pageSize - 1);
+        const { data: page, error } = await (priorPolicies
+          ? query.in("numero_apolice", priorPolicies).lt("data_quitacao", bounds.start)
+          : query.gte("data_quitacao", bounds.start).lt("data_quitacao", bounds.endExclusive));
+        if (error) throw error;
+        rows.push(...page);
+        if (page.length < pageSize) return rows;
+      }
+    }
+    const databaseRows = await readPaid();
 
     const databaseFiltered = filterEligibleBillingItems(databaseRows ?? [], data.start, data.end);
     const reconciled = mergeRepasseBillingItems(filtered.eligible, databaseFiltered.eligible);
@@ -176,23 +184,29 @@ export const generateRepasseMap = createServerFn({ method: "POST" })
       ...new Set(documents.map((document) => `${document.slice(0, -6)}000000`)),
     ];
     const storedEmissionByDocument = new Map<string, unknown>();
-    if (policyNumbers.length > 0) {
-      const { data: storedEndorsements, error: storedEndorsementsError } = await supabaseAdmin
-        .from("endorsements")
-        .select("numero_apolice, numero_endosso, proposta")
-        .in("numero_apolice", policyNumbers);
-      if (storedEndorsementsError) throw storedEndorsementsError;
-      for (const endorsement of storedEndorsements ?? []) {
-        const sequence = String(endorsement.numero_endosso)
-          .replace(/\D/g, "")
-          .slice(-6)
-          .padStart(6, "0");
-        storedEmissionByDocument.set(
-          `${endorsement.numero_apolice.slice(0, -6)}${sequence}`,
-          endorsement.proposta,
-        );
+    const history: JsonRecord[] = [];
+    for (let i = 0; i < policyNumbers.length; i += 25) {
+      const batch = policyNumbers.slice(i, i + 25);
+      const withCancellation = new Set<string>();
+      for (let offset = 0; ; offset += pageSize) {
+        const { data: page, error } = await supabaseAdmin
+          .from("endorsements")
+          .select("numero_apolice, numero_endosso, proposta")
+          .in("numero_apolice", batch)
+          .order("id").range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        for (const endorsement of page) {
+          const sequence = String(endorsement.numero_endosso).replace(/\D/g, "").slice(-6).padStart(6, "0");
+          const number = endorsement.numero_apolice;
+          storedEmissionByDocument.set(number.slice(0, -6) + sequence, endorsement.proposta);
+          const raw = endorsement.proposta;
+          if (raw && typeof raw === "object" && "endosso_C" in raw) withCancellation.add(number);
+        }
+        if (page.length < pageSize) break;
       }
+      if (withCancellation.size) history.push(...await readPaid([...withCancellation]));
     }
+    const reconciliation = reconcileRepasseReplacements(reconciled.merged, history, storedEmissionByDocument);
     const warnings: string[] = [];
     const documentResponses = await mapWithConcurrency(documents, 6, async (document) => {
       try {
@@ -210,7 +224,7 @@ export const generateRepasseMap = createServerFn({ method: "POST" })
       }
     });
     const emissions = new Map<string, unknown>(documentResponses);
-    const rows = reconciled.merged.flatMap((item: JsonRecord) => {
+    const rows = reconciliation.items.flatMap((item: JsonRecord) => {
       const document = repasseBillingDocumentNumber(item);
       const mapped = repasseSourceRow(item, document ? emissions.get(document) : null);
       return mapped ? [mapped] : [];
@@ -229,6 +243,7 @@ export const generateRepasseMap = createServerFn({ method: "POST" })
         ignoredInactiveOrUnsettled: filtered.ignoredInactiveOrUnsettled,
       },
       warnings,
+      replacements: { excluded: reconciliation.excluded, review: reconciliation.review },
     };
   });
 

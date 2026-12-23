@@ -90,6 +90,7 @@ export interface MonthlyRepasse extends RepasseBreakdown {
 export function computeRepasse(
   premioTotalPagoBruto: number,
   premioRetidoCorretoresBruto = 0,
+  round2 = roundAnalytics,
 ): RepasseBreakdown {
   const r = REPASSE_RULES;
   const premioTotalPago = round2(Math.max(0, premioTotalPagoBruto));
@@ -163,7 +164,7 @@ export function buildRepasseSeries(
   while (year < lastYear || (year === lastYear && month <= lastMonth)) {
     const key = `${year}-${String(month).padStart(2, "0")}`;
     const input = byMonth.get(key);
-    const bruto = round2(input?.premioTotalPago ?? 0);
+    const bruto = roundAnalytics(input?.premioTotalPago ?? 0);
     output.push({
       month: key,
       label: monthLabel(key),
@@ -190,6 +191,6 @@ function monthLabel(month: string) {
     .replace(".", "");
 }
 
-function round2(n: number) {
+function roundAnalytics(n: number) {
   return Math.round(n * 100) / 100;
 }
