@@ -85,22 +85,31 @@ export function reconcileRepasseReplacements(
     if (!document || !/^\d{30}$/.test(document)) return true;
     const base = document.slice(0, -6);
     const n = Number(document.slice(-6));
-    if (n < 2) return true;
-    const cancellation = base + String(n - 1).padStart(6, "0");
-    const c = record(record(emissions.get(cancellation)).endosso_C);
-    const cancel = record(c.proposta_endosso_C);
-    if (normalize(cancel.tipo_cancelamento) !== "SUBSTITUICAO") return true;
-    const target = policyDocumentSequence(
-      String(cancel.numero_endosso_cancelado ?? ""),
-      base + "000000",
-    );
+    if (n === 0) return true;
+    // O cancelamento pode ser numerado antes ou depois do A no mesmo dia.
+    const adjacent = [n - 1, n + 1].flatMap((number) => {
+      const key = base + String(number).padStart(6, "0");
+      const c = record(record(emissions.get(key)).endosso_C);
+      const cancel = record(c.proposta_endosso_C);
+      if (normalize(cancel.tipo_cancelamento) !== "SUBSTITUICAO") return [];
+      const target = policyDocumentSequence(
+        String(cancel.numero_endosso_cancelado ?? ""),
+        base + "000000",
+      );
+      // Um C que cancela esta própria emissão não é evidência de crédito recebido.
+      if (number > n && Number(target) === n) return [];
+      return [{ c, cancel, target, number }];
+    });
+    if (!adjacent.length) return true;
     const installment = sequence(item);
     const label = `${document} · parcela ${installment || "?"}`;
     const keep = () => {
       review.push(label);
       return true;
     };
-    if (!target || Number(target) >= n - 1 || !/^[1-9]\d*$/.test(installment))
+    if (adjacent.length !== 1) return keep();
+    const { c, cancel, target, number } = adjacent[0]!;
+    if (!target || Number(target) >= Math.min(n, number) || !/^[1-9]\d*$/.test(installment))
       return keep();
     const original = base + target;
     const matching = (key: string) =>

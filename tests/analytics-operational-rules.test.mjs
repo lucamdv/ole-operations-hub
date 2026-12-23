@@ -493,14 +493,14 @@ test("29 Repasses Excelsior preserva o gráfico, as fontes, as regras e o pipeli
     "src/lib/analytics/repasse-rules.ts",
     "src/styles.css",
   ];
-  // Gráfico e estilos do baseline 652bae8, independentes do gerador de mapas.
+  // Gráfico com arredondamento padrão preservado e gerador com ROUND da planilha.
   assert.equal(
     sourceDigest(paths),
-    "ea3642cd865fcea266c2a8b2bd302e6b3b9c49fd692ece8be77c6df5fc7505c8",
+    "a0295051b7886c036b2e7776ab194485f5df53a60926dbd9b23eca1378079ec6",
   );
   assert.equal(
     sourceDigest(["src/lib/repasse-map", "src/lib/repasse-map.functions.ts"]),
-    "106302cf4ee1ccc68664816ed208e6a9569d6709704ff363acc5beabd55032fa",
+    "0f070e5c09456a23b23ee31ce33d43f21cda518a03e0640e9c130ab9f06b63f2",
   );
   for (const [file, start, end, expected] of [
     [

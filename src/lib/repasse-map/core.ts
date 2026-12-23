@@ -574,8 +574,19 @@ function round(value: number) {
   return (Math.sign(value) * Math.round((Math.abs(value) + Number.EPSILON) * 100)) / 100;
 }
 
+// ROUND do Excel afasta meios centavos de zero. Compensa o erro binário
+// de produtos como 24,90 × 35% sem alterar a série histórica de Analytics.
+function roundMapMoney(value: number) {
+  const cents = Math.abs(value) * 100;
+  return Math.sign(value) * Math.round(cents + cents * Number.EPSILON * 2) / 100;
+}
+
+function computeMapRepasse(paid: number, brokerage: number) {
+  return computeRepasse(paid, brokerage, roundMapMoney);
+}
+
 function exactSummary(paid: number, brokerage: number) {
-  const summary = computeRepasse(paid, brokerage);
+  const summary = computeMapRepasse(paid, brokerage);
   return {
     paid: summary.premioTotalPago,
     iof: summary.iof,
@@ -1036,7 +1047,7 @@ export function summaryPreview(workbook: RepasseWorkbook) {
   const analyticSheets = workbook.sheets.filter(
     (sheet) => sheet.id === "analytic" || sheet.id === "brokerAnalytic",
   );
-  if (analyticSheets.length === 0) return computeRepasse(0, 0);
+  if (analyticSheets.length === 0) return computeMapRepasse(0, 0);
   let paid = 0;
   let brokerage = 0;
   for (const analytic of analyticSheets) {
@@ -1045,7 +1056,7 @@ export function summaryPreview(workbook: RepasseWorkbook) {
       if (analytic.id === "brokerAnalytic") brokerage += numericCell(analytic, row, 9);
     }
   }
-  const calculated = computeRepasse(paid, brokerage);
+  const calculated = computeMapRepasse(paid, brokerage);
   return summary
     ? {
         ...calculated,

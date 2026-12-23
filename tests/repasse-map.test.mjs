@@ -484,3 +484,26 @@ test("grade contábil preserva sinal, centavos, edição e valores de exportaç�
   assert.equal(formatRepasseCell(sheet, 7, 2, false), "-1234,50");
   assert.equal(sheet.rows[7][2].value, -1234.5);
 });
+
+test("resilição com A antes do C conserva o original, inclusive quando o A é o primeiro endosso", async () => {
+  const first = paid(0, "2026-01-06");
+  const next = paid(1, "2026-02-02");
+  const docs = documents("RESILICAO", 0, coverage("2026-01-05", "2026-02-01"));
+  const cancel = docs.get(doc(1));
+  docs.set(doc(1), docs.get(doc(2)));
+  docs.set(doc(2), cancel);
+  assert.deepEqual((await reconcile([first, next], [], docs)).items, [first]);
+  assert.deepEqual((await reconcile([next], [first], docs)).items, []);
+  cancel.endosso_C.proposta_endosso_C.numero_endosso_cancelado = seq(1);
+  assert.deepEqual((await reconcile([next], [first], docs)).items, [next]);
+});
+
+test("capa, prévia e XLSX arredondam a comissão de meio centavo como ROUND", async () => {
+  const row = repasseSourceRow(paid(0, "2026-01-06", { valor_total: 25 }), null);
+  const model = buildRepasseWorkbook([row], { start: "2026-01-01", end: "2026-01-31" });
+  assert.equal(model.sheets[0].rows[12][2].value, -8.72);
+  assert.equal(summaryPreview(model).remuneracaoOle, 8.72);
+  const file = new ExcelJS.Workbook();
+  await file.xlsx.load(await createRepasseXlsx(model));
+  assert.equal(file.getWorksheet("Capa_Resumo").getCell("C13").value.result, -8.72);
+});
